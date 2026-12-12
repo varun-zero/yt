@@ -8,10 +8,11 @@ import {
 import { AtmVestibuleEngine, type Sc02PublicDocEngine } from './AtmVestibuleEngine';
 import { Scene02Hud } from './Scene02Hud';
 import type { UiMode } from '../../components/DocumentaryHud';
+import type { EpisodeSceneId } from '../../App';
 
 interface Scene02VestibuleViewProps {
   initialUiMode: UiMode;
-  onSwitchScene?: (sceneId: 'sc01' | 'sc02') => void;
+  onSwitchScene?: (sceneId: EpisodeSceneId) => void;
 }
 
 export function Scene02VestibuleView({

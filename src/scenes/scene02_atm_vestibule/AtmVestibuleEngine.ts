@@ -471,8 +471,8 @@ export class AtmVestibuleEngine {
       // On CPU SwiftShader: depth-aware upsampled halfRes with 8 AO samples + 6 bilateral denoise samples so 1080p frames stay smooth & exportable.
       this.n8aoPass = new N8AOPostPass(this.scene, this.camera, width, height);
       this.n8aoPass.configuration.halfRes = this.isSoftwareGl;
-      this.n8aoPass.configuration.aoSamples = this.isSoftwareGl ? 8 : 16;
-      this.n8aoPass.configuration.denoiseSamples = this.isSoftwareGl ? 6 : 8;
+      this.n8aoPass.configuration.aoSamples = this.isSoftwareGl ? 5 : 16;
+      this.n8aoPass.configuration.denoiseSamples = this.isSoftwareGl ? 4 : 8;
       this.n8aoPass.configuration.denoiseRadius = 12;
       this.n8aoPass.configuration.denoiseIterations = this.isSoftwareGl ? 1 : 2;
       this.n8aoPass.configuration.aoRadius = 0.16;
@@ -494,12 +494,12 @@ export class AtmVestibuleEngine {
         focusDistance: 1.65,
         focusRange: 1.8,
         bokehScale: 0.9,
-        resolutionScale: 0.5,
+        resolutionScale: this.isSoftwareGl ? 0.3 : 0.5,
       });
 
       // High-precision subpixel anti-aliasing on brass, brushed stainless & keypad edges
       const smaaEffect = new SMAAEffect({
-        preset: SMAAPreset.HIGH,
+        preset: this.isSoftwareGl ? SMAAPreset.MEDIUM : SMAAPreset.HIGH,
       });
 
       // Restrained optical lens vignette

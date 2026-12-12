@@ -2,9 +2,10 @@ import { useCallback, useState } from 'react';
 import type { UiMode } from './components/DocumentaryHud';
 import { Scene01WarTableView } from './scenes/scene01_war_table/Scene01WarTableView';
 import { Scene02VestibuleView } from './scenes/scene02_atm_vestibule/Scene02VestibuleView';
+import { Scene03SwitchView } from './scenes/scene03_payment_switch/Scene03SwitchView';
 import { SceneCharLabView } from './scenes/scene_char_lab/SceneCharLabView';
 
-export type EpisodeSceneId = 'sc01' | 'sc02' | 'char_lab';
+export type EpisodeSceneId = 'sc01' | 'sc02' | 'sc03' | 'char_lab';
 
 function resolveInitialScene(): EpisodeSceneId {
   if (typeof window === 'undefined') return 'sc02';
@@ -12,6 +13,7 @@ function resolveInitialScene(): EpisodeSceneId {
   const s = params.get('scene')?.toLowerCase();
   if (s === 'sc01' || s === '01' || s === 'wartable') return 'sc01';
   if (s === 'sc02' || s === '02' || s === 'atm' || s === 'vestibule') return 'sc02';
+  if (s === 'sc03' || s === '03' || s === 'switch' || s === 'datacenter') return 'sc03';
   if (s === 'char_lab' || s === 'charlab' || s === 'character') return 'char_lab';
   return 'sc02';
 }
@@ -50,6 +52,16 @@ export default function App() {
     return (
       <Scene01WarTableView
         key="sc01"
+        initialUiMode={initialUiMode}
+        onSwitchScene={handleSwitchScene}
+      />
+    );
+  }
+
+  if (sceneId === 'sc03') {
+    return (
+      <Scene03SwitchView
+        key="sc03"
         initialUiMode={initialUiMode}
         onSwitchScene={handleSwitchScene}
       />

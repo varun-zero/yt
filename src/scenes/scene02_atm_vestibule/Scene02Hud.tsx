@@ -7,6 +7,7 @@ import {
   type Sc02FrameState,
 } from './timeline';
 import type { UiMode } from '../../components/DocumentaryHud';
+import type { EpisodeSceneId } from '../../App';
 
 interface Scene02HudProps {
   uiMode: UiMode;
@@ -18,7 +19,7 @@ interface Scene02HudProps {
   onScrubFrame: (frame: number) => void;
   onSelectCamera: (mode: Sc02CameraId) => void;
   onToggleClean: () => void;
-  onSwitchScene?: (sceneId: 'sc01' | 'sc02') => void;
+  onSwitchScene?: (sceneId: EpisodeSceneId) => void;
 }
 
 export function Scene02Hud({
@@ -135,6 +136,14 @@ export function Scene02Hud({
           <span className="text-[#ece8df] border-b border-[#d92b21] pb-0.5">
             SC-02 ATM Vestibule
           </span>
+          <span className="text-white/20">/</span>
+          <button
+            type="button"
+            onClick={() => onSwitchScene('sc03')}
+            className="text-[#7c828d] hover:text-[#ece8df] pb-0.5 transition-colors"
+          >
+            SC-03 Payment Switch
+          </button>
         </div>
       )}
 

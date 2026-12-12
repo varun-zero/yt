@@ -11,9 +11,11 @@ import { WarRoomEngine, type ArcVisualStyle } from './forensics/scene/WarRoomEng
 import { DocumentaryHud, type UiMode } from './components/DocumentaryHud';
 import { ExhibitDrawer } from './components/ExhibitDrawer';
 
+import type { EpisodeSceneId } from '../../App';
+
 interface Scene01WarTableViewProps {
   initialUiMode: UiMode;
-  onSwitchScene?: (sceneId: 'sc01' | 'sc02') => void;
+  onSwitchScene?: (sceneId: EpisodeSceneId) => void;
 }
 
 export function Scene01WarTableView({
@@ -204,6 +206,14 @@ export function Scene01WarTableView({
             className="text-[#7c828d] hover:text-[#ece8df] pb-0.5 transition-colors"
           >
             SC-02 ATM Vestibule
+          </button>
+          <span className="text-white/20">/</span>
+          <button
+            type="button"
+            onClick={() => onSwitchScene('sc03')}
+            className="text-[#7c828d] hover:text-[#ece8df] pb-0.5 transition-colors"
+          >
+            SC-03 Payment Switch
           </button>
         </div>
       )}

@@ -116,6 +116,13 @@ export function SceneCharLabView({ initialUiMode, onSwitchScene }: SceneCharLabV
             </button>
             <button
               type="button"
+              onClick={() => onSwitchScene('sc03')}
+              className="border-l border-white/10 px-2.5 py-1.5 text-[#8c9ab0] transition-colors hover:text-white"
+            >
+              SC03
+            </button>
+            <button
+              type="button"
               aria-current="page"
               className="border-l border-white/10 bg-[#1c2330] px-2.5 py-1.5 text-[#e6edf7]"
             >
