@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EP.01 // COSMOS BANK HEIST — THE 2.5-HOUR NETWORK</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090b0e;
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      color: #d6dbe3;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Custom minimalist range scrubber */
+    input[type="range"].timeline-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-runnable-track {
+      height: 3px;
+      background: #252b36;
+      border-radius: 2px;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 14px;
+      background: #e62619;
+      border: 1px solid #f5b5b0;
+      border-radius: 2px;
+      margin-top: -5.5px;
+    }
+    input[type="range"].timeline-slider::-moz-range-track {
+      height: 3px;
+      background: #252b36;
+      border-radius: 2px;
+    }
+    input[type="range"].timeline-slider::-moz-range-thumb {
+      width: 10px;
+      height: 14px;
+      background: #e62619;
+      border: 1px solid #f5b5b0;
+      border-radius: 2px;
+    }
+    .hud-fade {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .hud-hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateY(6px);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Fullscreen WebGL Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Minimal Archival Case Header (Top Left) -->
+  <header id="hud-top" class="hud-fade fixed top-4 left-4 right-4 z-20 flex flex-wrap items-start justify-between gap-3 pointer-events-none">
+    <div class="bg-[#0d0f13]/90 border border-[#242a35] rounded px-3.5 py-2.5 shadow-xl">
+      <div class="flex items-center gap-2 text-[10px] tracking-[0.18em] text-[#c59b48] uppercase">
+        <span class="inline-block w-2 h-2 rounded-full bg-[#e62619]"></span>
+        <span>CASE FILE // RB-2018-PUN</span>
+      </div>
+      <h1 class="mt-0.5 text-xs sm:text-sm font-semibold tracking-wider text-[#e8ecf2]">
+        EP.01 // COSMOS BANK HEIST — THE 2.5-HOUR NETWORK
+      </h1>
+      <p class="mt-0.5 text-[10px] text-[#7c8594] tracking-wide">
+        LOW-POLY FORENSIC WAR TABLE · 24 FPS · AGX NOIR
+      </p>
+    </div>
+
+    <!-- Live Synchronized Telemetry Readout (Top Right) -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div class="hidden sm:flex items-center gap-4 bg-[#0d0f13]/90 border border-[#242a35] rounded px-3.5 py-2 text-[11px]">
+        <div>
+          <div class="text-[9px] tracking-widest text-[#6e7787] uppercase">WINDOW (IST)</div>
+          <div id="readout-time" class="font-semibold text-[#d6dbe3]">15:02:00 IST</div>
+        </div>
+        <div class="w-px h-6 bg-[#242a35]"></div>
+        <div>
+          <div class="text-[9px] tracking-widest text-[#6e7787] uppercase">ACTIVE NODES</div>
+          <div id="readout-nodes" class="font-semibold text-[#c59b48]">01 / 28 COUNTRIES</div>
+        </div>
+        <div class="w-px h-6 bg-[#242a35]"></div>
+        <div>
+          <div class="text-[9px] tracking-widest text-[#6e7787] uppercase">DRAINED TOTAL</div>
+          <div id="readout-amount" class="font-semibold text-[#e62619]">₹00.00 CR</div>
+        </div>
+      </div>
+
+      <button
+        id="btn-toggle-hud"
+        title="Toggle HUD Visibility (H)"
+        class="bg-[#0d0f13]/90 hover:bg-[#171b23] border border-[#2b3240] text-[#b4bcc8] hover:text-white rounded px-3 py-2 text-[10px] tracking-widest uppercase transition-colors"
+      >
+        HIDE HUD [H]
+      </button>
+    </div>
+  </header>
+
+  <!-- Minimal Show-HUD Pill (Visible only when HUD is hidden) -->
+  <button
+    id="btn-restore-hud"
+    class="hidden fixed bottom-4 right-4 z-30 bg-[#0d0f13]/85 hover:bg-[#171b23] border border-[#2b3240] text-[#8d96a5] hover:text-white rounded px-2.5 py-1.5 text-[10px] tracking-widest uppercase transition-colors"
+  >
+    SHOW HUD [H]
+  </button>
+
+  <!-- Bottom Archival Timeline & Director Camera Switcher -->
+  <footer id="hud-bottom" class="hud-fade fixed bottom-4 left-4 right-4 z-20 flex flex-col gap-2 bg-[#0d0f13]/92 border border-[#242a35] rounded px-3.5 py-2.5 shadow-2xl">
+    <!-- Top Row: Camera Modes + Frame Counter -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5" id="cam-buttons">
+        <button data-cam="0" class="cam-btn active bg-[#c59b48] text-[#0b0d10] font-semibold rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors">
+          CAM 01 // HERO ARC
+        </button>
+        <button data-cam="1" class="cam-btn bg-[#151921] hover:bg-[#1e2430] text-[#b4bcc8] border border-[#272e3b] rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors">
+          CAM 02 // OVERHEAD MAP
+        </button>
+        <button data-cam="2" class="cam-btn bg-[#151921] hover:bg-[#1e2430] text-[#b4bcc8] border border-[#272e3b] rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors">
+          CAM 03 // MACRO DOSSIER
+        </button>
+        <button data-cam="3" class="cam-btn bg-[#151921] hover:bg-[#1e2430] text-[#b4bcc8] border border-[#272e3b] rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors">
+          FREE ORBIT
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3 text-[10px] text-[#8b94a3]">
+        <span id="readout-shot-note" class="hidden md:inline text-[#737c8c]">DOLLY + FOCUS RACK: CLONED CARD → S-01 → GLOBAL ARCS</span>
+        <span id="readout-frame" class="text-[#d6dbe3] font-medium">FRM 001 / 240 · 00.0s</span>
+      </div>
+    </div>
+
+    <!-- Bottom Row: Transport & Scrubber -->
+    <div class="flex items-center gap-3">
+      <button
+        id="btn-play"
+        class="w-16 shrink-0 bg-[#181d26] hover:bg-[#232a37] border border-[#2e3646] text-[#e8ecf2] rounded py-1 text-[10px] font-semibold tracking-widest uppercase transition-colors"
+      >
+        PAUSE
+      </button>
+
+      <input
+        id="timeline-scrubber"
+        type="range"
+        min="0"
+        max="10"
+        step="0.01"
+        value="0"
+        class="timeline-slider w-full"
+      />
+
+      <button
+        id="btn-restart"
+        title="Restart Timeline (R)"
+        class="shrink-0 bg-[#151921] hover:bg-[#1e2430] border border-[#272e3b] text-[#9aa3b2] hover:text-white rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors"
+      >
+        RESET
+      </button>
+    </div>
+  </footer>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // =========================================================================
+    // 1. RENDERER, SCENE, AGX TONE MAPPING & SUBTLE ENVIRONMENT REFLECTIONS
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#07090c');
+    scene.fog = new THREE.FogExp2('#07090c', 0.085);
+
+    // Subtle dark studio environment map for brushed brass & smoked acrylic reflections
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.24;
+
+    const camera = new THREE.PerspectiveCamera(
+      34,
+      window.innerWidth / window.innerHeight,
+      0.03,
+      30
+    );
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 0.22;
+    controls.maxDistance = 4.5;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.enabled = false;
+
+    // Post-processing: Restrained UnrealBloom so ONLY vermilion arcs & pulses glow
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.45, // strength
+      0.40, // radius
+      0.85  // high threshold keeps kraft paper & brass crisp
+    );
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // =========================================================================
+    // 2. PROCEDURAL CANVAS TEXTURES (NO EXTERNAL IMAGE URLS)
+    // =========================================================================
+    function createSlateRoughnessTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#686868';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Broad honed stone wear blotches
+      for (let i = 0; i < 160; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = 18 + Math.random() * 55;
+        const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+        const shade = Math.random() > 0.5 ? 'rgba(135,135,135,0.08)' : 'rgba(65,65,65,0.08)';
+        g.addColorStop(0, shade);
+        g.addColorStop(1, 'rgba(104,104,104,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Fine hairline handling scratches
+      ctx.strokeStyle = 'rgba(155,155,155,0.07)';
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < 120; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const len = 10 + Math.random() * 35;
+        const ang = Math.random() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 2);
+      return tex;
+    }
+
+    function createCartographicMapTexture() {
+      const c = document.createElement('canvas');
+      c.width = 2048;
+      c.height = 1024;
+      const ctx = c.getContext('2d');
+
+      // Deep matte charcoal blueprint base
+      ctx.fillStyle = '#14171d';
+      ctx.fillRect(0, 0, 2048, 1024);
+
+      // Subtle primary & secondary coordinate grid
+      ctx.strokeStyle = '#1d222b';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= 2048; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 1024);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= 1024; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(2048, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#262d39';
+      ctx.lineWidth = 1.5;
+      for (let x = 0; x <= 2048; x += 256) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 1024);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= 1024; y += 256) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(2048, y);
+        ctx.stroke();
+      }
+
+      // Crosshair reticles at grid intersections
+      ctx.strokeStyle = '#364052';
+      ctx.lineWidth = 1.5;
+      for (let x = 256; x < 2048; x += 256) {
+        for (let y = 256; y < 1024; y += 256) {
+          ctx.beginPath();
+          ctx.moveTo(x - 8, y);
+          ctx.lineTo(x + 8, y);
+          ctx.moveTo(x, y - 8);
+          ctx.lineTo(x, y + 8);
+          ctx.stroke();
+        }
+      }
+
+      // Minimalist vector continent silhouettes (low-poly angular polygons)
+      const continents = [
+        // India & South Asia (left-center origin region)
+        [[560, 470], [640, 440], [720, 475], [705, 570], [655, 690], [615, 685], [575, 575]],
+        // Middle East & Eastern Europe
+        [[340, 260], [510, 230], [565, 360], [490, 475], [390, 460], [320, 365]],
+        // East Asia / Hong Kong corridor
+        [[730, 250], [1040, 235], [1110, 390], [990, 520], [835, 525], [740, 420]],
+        // SE Asia / Archipelago
+        [[920, 585], [1085, 575], [1165, 680], [995, 725], [895, 665]],
+        // Northern Eurasia
+        [[460, 120], [1190, 110], [1280, 215], [720, 225], [445, 210]],
+        // Americas / Far West Relay
+        [[1460, 210], [1780, 195], [1860, 390], [1690, 520], [1765, 760], [1610, 820], [1510, 550], [1410, 360]]
+      ];
+
+      ctx.fillStyle = '#191e26';
+      ctx.strokeStyle = '#333c4a';
+      ctx.lineWidth = 2;
+      continents.forEach((poly) => {
+        ctx.beginPath();
+        poly.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      // Outer blueprint border frame
+      ctx.strokeStyle = '#323a48';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(22, 22, 2004, 980);
+
+      // Minimalist monospace forensic callouts
+      ctx.fillStyle = '#6f7b8f';
+      ctx.font = '600 20px "JetBrains Mono", monospace';
+      ctx.fillText('NODE 00 // PUNE — 18.52°N 73.85°E [ATM SWITCH COMPROMISED]', 72, 920);
+      ctx.fillText('SWIFT // HONG KONG RELAY', 1045, 435);
+      ctx.fillText('28 COUNTRIES // 14,849 TXN // 148 MIN', 1435, 920);
+
+      ctx.fillStyle = '#4c5566';
+      ctx.font = '500 16px "JetBrains Mono", monospace';
+      ctx.fillText('SECTOR 01: DOMESTIC MULE RING', 495, 755);
+      ctx.fillText('SECTOR 02: APAC CLONE CLUSTER', 955, 765);
+      ctx.fillText('SECTOR 03: TRANS-PACIFIC SETTLEMENT', 1480, 865);
+
+      // Subtle Pune target ring on the map
+      ctx.strokeStyle = '#75312c';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(635, 560, 26, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createRulerTexture() {
+      const c = document.createElement('canvas');
+      c.width = 2048;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#c59b48';
+      ctx.fillRect(0, 0, 2048, 128);
+
+      // Brushed metal horizontal grain
+      ctx.fillStyle = 'rgba(255, 240, 200, 0.08)';
+      for (let y = 0; y < 128; y += 3) {
+        ctx.fillRect(0, y, 2048, 1);
+      }
+
+      ctx.strokeStyle = '#241b0b';
+      ctx.fillStyle = '#241b0b';
+      ctx.font = '700 22px "JetBrains Mono", monospace';
+
+      for (let i = 0; i <= 180; i++) {
+        const x = 40 + (i / 180) * 1968;
+        const isMajor = i % 10 === 0;
+        const isMid = i % 5 === 0;
+        const tickH = isMajor ? 52 : isMid ? 34 : 20;
+        ctx.lineWidth = isMajor ? 2.5 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, tickH);
+        ctx.stroke();
+
+        if (isMajor && i < 180) {
+          ctx.fillText(`${i * 10}mm`, x + 6, 86);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createStandeeHalftoneTexture(codeLabel) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 1024;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 1024);
+
+      // Subtle frosted border frame
+      ctx.strokeStyle = 'rgba(210, 222, 240, 0.35)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(24, 24, 464, 976);
+
+      // Top index header
+      ctx.fillStyle = 'rgba(215, 225, 238, 0.72)';
+      ctx.font = '700 28px "JetBrains Mono", monospace';
+      ctx.fillText(`SUBJECT // ${codeLabel}`, 48, 76);
+
+      ctx.fillStyle = 'rgba(230, 38, 25, 0.85)';
+      ctx.fillRect(48, 92, 92, 5);
+
+      // Halftone dot matrix human silhouette (iconic archival forensic style)
+      const isInsideSilhouette = (nx, ny) => {
+        // Head
+        const dxH = nx - 0.5;
+        const dyH = (ny - 0.24) * 1.35;
+        if (dxH * dxH + dyH * dyH < 0.0085) return true;
+        // Neck
+        if (Math.abs(nx - 0.5) < 0.042 && ny >= 0.30 && ny <= 0.35) return true;
+        // Shoulders & Torso
+        if (ny >= 0.35 && ny <= 0.62) {
+          const t = (ny - 0.35) / 0.27;
+          const halfW = 0.165 - t * 0.045;
+          if (Math.abs(nx - 0.5) < halfW) return true;
+        }
+        // Arms
+        if (ny >= 0.37 && ny <= 0.66) {
+          const armOffset = 0.185 + (ny - 0.37) * 0.06;
+          if (Math.abs(Math.abs(nx - 0.5) - armOffset) < 0.034) return true;
+        }
+        // Legs
+        if (ny > 0.62 && ny <= 0.90) {
+          const legGap = 0.022 + (ny - 0.62) * 0.025;
+          const legOuter = 0.115 - (ny - 0.62) * 0.08;
+          const ax = Math.abs(nx - 0.5);
+          if (ax >= legGap && ax <= legOuter) return true;
+        }
+        return false;
+      };
+
+      const step = 13;
+      for (let y = 140; y < 940; y += step) {
+        for (let x = 60; x < 452; x += step) {
+          const nx = x / 512;
+          const ny = y / 1024;
+          if (isInsideSilhouette(nx, ny)) {
+            ctx.fillStyle = 'rgba(222, 232, 245, 0.82)';
+            ctx.beginPath();
+            ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+          } else if ((x + y) % 26 === 0) {
+            ctx.fillStyle = 'rgba(150, 165, 185, 0.12)';
+            ctx.beginPath();
+            ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createNameplateTexture(label) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 96;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#c59b48';
+      ctx.fillRect(0, 0, 256, 96);
+
+      ctx.strokeStyle = '#18130a';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, 240, 80);
+
+      // Corner rivets
+      ctx.fillStyle = '#18130a';
+      [24, 232].forEach((rx) => {
+        ctx.beginPath();
+        ctx.arc(rx, 48, 5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = '#110e08';
+      ctx.font = '700 42px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 128, 51);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createDossierLogTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 1400;
+      const ctx = c.getContext('2d');
+
+      // Warm toned archival paper (restrained brightness so highlights never clip)
+      ctx.fillStyle = '#bfb39f';
+      ctx.fillRect(0, 0, 1024, 1400);
+
+      // Subtle paper grain
+      for (let i = 0; i < 4000; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(60,50,35,0.06)';
+        ctx.fillRect(Math.random() * 1024, Math.random() * 1400, 2, 2);
+      }
+
+      // Header bar
+      ctx.fillStyle = '#181a1f';
+      ctx.fillRect(64, 70, 896, 12);
+      ctx.font = '700 32px "JetBrains Mono", monospace';
+      ctx.fillText('ATM SWITCH AUDIT LOG // COSMOS CO-OP BANK', 64, 134);
+
+      ctx.font = '500 22px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#383a40';
+      ctx.fillText('INCIDENT WINDOW: 11 AUG 2018 · 15:02 IST — 17:28 IST', 64, 174);
+      ctx.fillText('PRIMARY GATEWAY: PUNE CORE SWITCH [PROXY INJECTION]', 64, 208);
+
+      // Table rows with redacted censor bars
+      const rows = [
+        ['15:02:14', 'HK-ATM-091', '₹ 18,40,000', true],
+        ['15:19:47', 'CA-ATM-402', '₹ 42,15,000', true],
+        ['15:44:03', 'UK-ATM-118', '₹ 31,90,000', false],
+        ['16:08:51', 'AE-ATM-774', '₹ 64,20,000', true],
+        ['16:33:19', 'TH-ATM-209', '₹ 29,80,000', false],
+        ['17:04:42', 'SWIFT-HK01', '₹ 13,92,00,000', true],
+        ['17:28:09', 'BATCH-CLOSE', '₹ 94,42,00,000', false]
+      ];
+
+      let y = 290;
+      rows.forEach(([time, node, amt, redact]) => {
+        ctx.strokeStyle = '#8b8171';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(64, y - 34);
+        ctx.lineTo(960, y - 34);
+        ctx.stroke();
+
+        ctx.fillStyle = '#181a1f';
+        ctx.font = '600 24px "JetBrains Mono", monospace';
+        ctx.fillText(time, 72, y);
+
+        if (redact) {
+          ctx.fillStyle = '#111317';
+          ctx.fillRect(260, y - 24, 240, 32);
+        } else {
+          ctx.fillText(node, 265, y);
+        }
+
+        ctx.fillStyle = '#181a1f';
+        ctx.fillText(amt, 620, y);
+        y += 74;
+      });
+
+      // Redacted summary block
+      ctx.fillStyle = '#111317';
+      ctx.fillRect(64, 830, 520, 38);
+      ctx.fillRect(64, 885, 390, 38);
+
+      // Bold tilted stamp-vermilion ink stamp
+      ctx.save();
+      ctx.translate(640, 1020);
+      ctx.rotate(-0.18);
+      ctx.strokeStyle = '#c82015';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(-250, -68, 500, 136);
+      ctx.fillStyle = '#c82015';
+      ctx.font = '700 44px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FLAGGED // ₹94.42 CR', 0, -10);
+      ctx.font = '600 22px "JetBrains Mono", monospace';
+      ctx.fillText('UNAUTHORIZED PROXY APPROVAL', 0, 32);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createClonedCardTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 640;
+      const ctx = c.getContext('2d');
+
+      // Matte obsidian card surface
+      ctx.fillStyle = '#12151b';
+      ctx.fillRect(0, 0, 1024, 640);
+
+      // Subtle diagonal security hatch lines
+      ctx.strokeStyle = '#1b2029';
+      ctx.lineWidth = 2;
+      for (let i = -640; i < 1024; i += 24) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 640, 640);
+        ctx.stroke();
+      }
+
+      // Stamp-vermilion diagnostic edge band
+      ctx.fillStyle = '#e62619';
+      ctx.fillRect(0, 515, 1024, 46);
+
+      // Brushed gold EMV chip
+      ctx.fillStyle = '#c59b48';
+      ctx.fillRect(110, 210, 135, 105);
+      ctx.strokeStyle = '#5e4618';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(110, 210, 135, 105);
+      ctx.beginPath();
+      ctx.moveTo(155, 210);
+      ctx.lineTo(155, 315);
+      ctx.moveTo(200, 210);
+      ctx.lineTo(200, 315);
+      ctx.moveTo(110, 262);
+      ctx.lineTo(245, 262);
+      ctx.stroke();
+
+      // Embossed card number & clone tag
+      ctx.fillStyle = '#8b95a6';
+      ctx.font = '700 38px "JetBrains Mono", monospace';
+      ctx.fillText('4532  8910  XXXX  4819', 110, 415);
+
+      ctx.fillStyle = '#c59b48';
+      ctx.font = '600 22px "JetBrains Mono", monospace';
+      ctx.fillText('CLONE_ID // MAGSTRIPE_DUMP_04', 110, 470);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. ARCHITECTURAL STUDIO CHAMBER & LOW-POLY HONED-SLATE WAR TABLE
+    // =========================================================================
+    const TABLE_Y = 0.78; // Exact tabletop surface height in meters
+
+    // Dark matte studio floor & surrounding chamber walls (no void)
+    const roomFloorMat = new THREE.MeshStandardMaterial({
+      color: '#0c0e12',
+      roughness: 0.78,
+      metalness: 0.1
+    });
+    const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), roomFloorMat);
+    roomFloor.rotation.x = -Math.PI / 2;
+    roomFloor.receiveShadow = true;
+    scene.add(roomFloor);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: '#0d1015',
+      roughness: 0.9,
+      metalness: 0.05,
+      side: THREE.BackSide
+    });
+    const roomShell = new THREE.Mesh(new THREE.BoxGeometry(8, 4.2, 8), wallMat);
+    roomShell.position.set(0, 2.1, 0);
+    scene.add(roomShell);
+
+    // War Table Group
+    const warTable = new THREE.Group();
+    scene.add(warTable);
+
+    const slateRoughTex = createSlateRoughnessTexture();
+    const honedSlateMat = new THREE.MeshStandardMaterial({
+      color: '#171c24',
+      roughness: 0.44,
+      roughnessMap: slateRoughTex,
+      metalness: 0.14,
+      flatShading: true
+    });
+
+    const steelFrameMat = new THREE.MeshStandardMaterial({
+      color: '#0e1116',
+      roughness: 0.52,
+      metalness: 0.72,
+      flatShading: true
+    });
+
+    const brushedBrassMat = new THREE.MeshStandardMaterial({
+      color: '#c59b48',
+      roughness: 0.34,
+      metalness: 0.85,
+      flatShading: true
+    });
+
+    // Monolithic beveled low-poly slate slab (2.20m x 1.15m x 0.048m)
+    const slabThickness = 0.048;
+    const slabGeo = new THREE.BoxGeometry(2.20, slabThickness, 1.15, 6, 1, 4);
+    const slabMesh = new THREE.Mesh(slabGeo, honedSlateMat);
+    slabMesh.position.set(0, TABLE_Y - slabThickness / 2, 0);
+    slabMesh.castShadow = true;
+    slabMesh.receiveShadow = true;
+    warTable.add(slabMesh);
+
+    // Mitered powder-coated steel perimeter apron
+    const apronHeight = 0.065;
+    const apronGeo = new THREE.BoxGeometry(2.24, apronHeight, 1.19);
+    const apronMesh = new THREE.Mesh(apronGeo, steelFrameMat);
+    apronMesh.position.set(0, TABLE_Y - slabThickness - apronHeight / 2 + 0.004, 0);
+    apronMesh.castShadow = true;
+    apronMesh.receiveShadow = true;
+    warTable.add(apronMesh);
+
+    // 4 stout low-poly legs + brass leveling feet resting on Y = 0
+    const legOffsets = [
+      [-0.98, -0.47],
+      [0.98, -0.47],
+      [-0.98, 0.47],
+      [0.98, 0.47]
+    ];
+    legOffsets.forEach(([lx, lz]) => {
+      const legH = TABLE_Y - slabThickness - apronHeight;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.075, legH, 0.075), steelFrameMat);
+      leg.position.set(lx, legH / 2 + 0.015, lz);
+      leg.castShadow = true;
+      warTable.add(leg);
+
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.022, 8), brushedBrassMat);
+      foot.position.set(lx, 0.011, lz);
+      warTable.add(foot);
+    });
+
+    // Inlaid Brushed-Brass Metric Ruler along Front Edge (+Z)
+    const rulerTex = createRulerTexture();
+    const rulerMat = new THREE.MeshStandardMaterial({
+      map: rulerTex,
+      roughness: 0.36,
+      metalness: 0.82
+    });
+    const rulerStrip = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.0018, 0.036), rulerMat);
+    rulerStrip.position.set(-0.08, TABLE_Y + 0.0009, 0.515);
+    rulerStrip.receiveShadow = true;
+    warTable.add(rulerStrip);
+
+    // =========================================================================
+    // 4. CARTOGRAPHIC TABLETOP MAT + LOW-POLY FACETED 3D LANDMASS RELIEFS
+    // =========================================================================
+    const mapWidth = 1.48;
+    const mapDepth = 0.74;
+    const mapMat = new THREE.MeshStandardMaterial({
+      map: createCartographicMapTexture(),
+      roughness: 0.76,
+      metalness: 0.08
+    });
+    const mapPlane = new THREE.Mesh(new THREE.BoxGeometry(mapWidth, 0.0014, mapDepth), mapMat);
+    mapPlane.position.set(0.08, TABLE_Y + 0.0007, -0.02);
+    mapPlane.receiveShadow = true;
+    warTable.add(mapPlane);
+
+    // Low-poly extruded 3D slate landmass reliefs rising 4mm-9mm off the map
+    const reliefMat = new THREE.MeshStandardMaterial({
+      color: '#1e242e',
+      roughness: 0.48,
+      metalness: 0.22,
+      flatShading: true
+    });
+
+    function addLowPolyRelief(points2D, heightMeters) {
+      const shape = new THREE.Shape();
+      points2D.forEach(([x, z], i) => {
+        // Shape XY maps to XZ once rotated -PI/2 around X
+        if (i === 0) shape.moveTo(x, -z);
+        else shape.lineTo(x, -z);
+      });
+      shape.closePath();
+
+      const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+        depth: heightMeters,
+        bevelEnabled: true,
+        bevelThickness: 0.0022,
+        bevelSize: 0.0035,
+        bevelSegments: 1
+      });
+      extrudeGeo.rotateX(-Math.PI / 2);
+
+      // Subtle vertex Y jitter on top vertices for crisp low-poly ridge facets
+      const pos = extrudeGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const py = pos.getY(i);
+        if (py > heightMeters * 0.6) {
+          const ridge = Math.sin(pos.getX(i) * 42.0) * Math.cos(pos.getZ(i) * 42.0) * 0.0018;
+          pos.setY(i, py + ridge);
+        }
+      }
+      extrudeGeo.computeVertexNormals();
+
+      const mesh = new THREE.Mesh(extrudeGeo, reliefMat);
+      mesh.position.set(0, TABLE_Y + 0.0014, 0);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      warTable.add(mesh);
+    }
+
+    // India / Pune relief island
+    addLowPolyRelief([
+      [-0.26, -0.06], [-0.19, -0.08], [-0.13, -0.05], [-0.15, 0.03], [-0.19, 0.11], [-0.23, 0.10], [-0.25, 0.02]
+    ], 0.0075);
+
+    // East Asia / Hong Kong relief block
+    addLowPolyRelief([
+      [-0.08, -0.22], [0.16, -0.23], [0.22, -0.10], [0.12, -0.01], [0.01, -0.01], [-0.07, -0.09]
+    ], 0.0065);
+
+    // Europe / Middle East cluster
+    addLowPolyRelief([
+      [-0.43, -0.21], [-0.30, -0.23], [-0.26, -0.13], [-0.32, -0.05], [-0.40, -0.06], [-0.45, -0.13]
+    ], 0.006);
+
+    // Trans-Pacific / Americas cluster
+    addLowPolyRelief([
+      [0.44, -0.23], [0.66, -0.24], [0.71, -0.08], [0.58, 0.02], [0.63, 0.19], [0.52, 0.22], [0.46, 0.03], [0.40, -0.11]
+    ], 0.007);
+
+    // =========================================================================
+    // 5. FOUR LOW-POLY SMOKED-ACRYLIC EVIDENCE STANDEES (S-01 .. S-04)
+    // =========================================================================
+    const vermilionRingMat = new THREE.MeshStandardMaterial({
+      color: '#e62619',
+      emissive: '#e62619',
+      emissiveIntensity: 2.4,
+      roughness: 0.25
+    });
+
+    const acrylicEdgeMat = new THREE.MeshPhysicalMaterial({
+      color: '#3c4654',
+      roughness: 0.12,
+      metalness: 0.05,
+      transmission: 0.72,
+      transparent: true,
+      opacity: 0.88,
+      ior: 1.49,
+      thickness: 0.02
+    });
+
+    function createEvidenceStandee(label, x, z, yawRad, baseY = TABLE_Y + 0.0014) {
+      const group = new THREE.Group();
+      group.position.set(x, baseY, z);
+      group.rotation.y = yawRad;
+
+      // 16-sided faceted low-poly brushed-brass plinth
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.044, 0.049, 0.022, 16),
+        brushedBrassMat
+      );
+      plinth.position.y = 0.011;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      group.add(plinth);
+
+      // Upper stepped brass collar
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.039, 0.043, 0.006, 16),
+        brushedBrassMat
+      );
+      collar.position.y = 0.024;
+      group.add(collar);
+
+      // Glowing vermilion base ring
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.037, 0.0021, 8, 24),
+        vermilionRingMat
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.027;
+      group.add(ring);
+
+      // Tilted front brass nameplate (S-01 .. S-04)
+      const plateMat = new THREE.MeshStandardMaterial({
+        map: createNameplateTexture(label),
+        roughness: 0.34,
+        metalness: 0.78
+      });
+      const nameplate = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.017, 0.003), plateMat);
+      nameplate.position.set(0, 0.012, 0.046);
+      nameplate.rotation.x = -0.26;
+      group.add(nameplate);
+
+      // Smoked-acrylic vertical slab (88mm W x 185mm H x 8mm D)
+      const slabW = 0.088;
+      const slabH = 0.185;
+      const slabD = 0.008;
+      const acrylicBox = new THREE.Mesh(
+        new THREE.BoxGeometry(slabW, slabH, slabD),
+        acrylicEdgeMat
+      );
+      acrylicBox.position.y = 0.024 + slabH / 2;
+      acrylicBox.castShadow = true;
+      group.add(acrylicBox);
+
+      // Crisp bevel edge frame lines so glass rims gleam under cool rim light
+      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(slabW, slabH, slabD));
+      const edgeLines = new THREE.LineSegments(
+        edges,
+        new THREE.LineBasicMaterial({ color: '#8da2be', transparent: true, opacity: 0.42 })
+      );
+      edgeLines.position.copy(acrylicBox.position);
+      group.add(edgeLines);
+
+      // Internal etched halftone silhouette card
+      const halftoneTex = createStandeeHalftoneTexture(label);
+      const halftoneMat = new THREE.MeshStandardMaterial({
+        map: halftoneTex,
+        emissiveMap: halftoneTex,
+        emissive: new THREE.Color('#b8cbe6'),
+        emissiveIntensity: 0.42,
+        transparent: true,
+        opacity: 0.92,
+        roughness: 0.4,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const halftoneCard = new THREE.Mesh(
+        new THREE.PlaneGeometry(slabW * 0.92, slabH * 0.92),
+        halftoneMat
+      );
+      halftoneCard.position.set(0, acrylicBox.position.y, 0.0005);
+      group.add(halftoneCard);
+
+      warTable.add(group);
+      return group;
+    }
+
+    // Place all 4 standees safely inside the tabletop composition
+    createEvidenceStandee('S-01', -0.25, 0.03, 0.36);   // Pune Core Insider / Origin
+    createEvidenceStandee('S-02', 0.11, -0.15, -0.32);  // Hong Kong SWIFT Hub
+    createEvidenceStandee('S-03', 0.34, -0.18, -0.45);  // APAC Mule Syndicate
+    createEvidenceStandee('S-04', 0.56, 0.06, -0.58);   // Global ATM Cash-Out Ring
+
+    // =========================================================================
+    // 6. FOREGROUND FORENSIC PROPS: KRAFT DOSSIER, CLONED CARD, E-01 & PINS
+    // =========================================================================
+    // 6A. Archival Kraft Dossier Folder (Left-Foreground)
+    const dossierGroup = new THREE.Group();
+    dossierGroup.position.set(-0.52, TABLE_Y + 0.0005, 0.24);
+    dossierGroup.rotation.y = 0.21;
+    warTable.add(dossierGroup);
+
+    const kraftMat = new THREE.MeshStandardMaterial({
+      color: '#a9865b',
+      roughness: 0.82,
+      metalness: 0.02,
+      flatShading: true
+    });
+    const folderBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.0035, 0.31), kraftMat);
+    folderBase.position.y = 0.00175;
+    folderBase.castShadow = true;
+    folderBase.receiveShadow = true;
+    dossierGroup.add(folderBase);
+
+    // Folder tab
+    const folderTab = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.0035, 0.018), kraftMat);
+    folderTab.position.set(-0.06, 0.00175, -0.163);
+    dossierGroup.add(folderTab);
+
+    // 2 staggered under-sheets
+    const sheetUnderMat = new THREE.MeshStandardMaterial({ color: '#b4a895', roughness: 0.85 });
+    const sheet1 = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.0012, 0.285), sheetUnderMat);
+    sheet1.position.set(0.006, 0.0041, -0.004);
+    sheet1.rotation.y = -0.03;
+    dossierGroup.add(sheet1);
+
+    // Top exposed ATM Switch Audit Log sheet
+    const logMat = new THREE.MeshStandardMaterial({
+      map: createDossierLogTexture(),
+      roughness: 0.80,
+      metalness: 0.02
+    });
+    const logSheet = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.0014, 0.285), logMat);
+    logSheet.position.set(0.010, 0.0054, 0.004);
+    logSheet.rotation.y = 0.025;
+    logSheet.castShadow = true;
+    logSheet.receiveShadow = true;
+    dossierGroup.add(logSheet);
+
+    // Low-poly bent brushed-brass paperclip
+    const clipPts = [
+      new THREE.Vector3(-0.075, 0.0068, -0.115),
+      new THREE.Vector3(-0.075, 0.0068, -0.145),
+      new THREE.Vector3(-0.062, 0.0068, -0.145),
+      new THREE.Vector3(-0.062, 0.0068, -0.105),
+      new THREE.Vector3(-0.070, 0.0068, -0.105),
+      new THREE.Vector3(-0.070, 0.0068, -0.132)
+    ];
+    const clipCurve = new THREE.CatmullRomCurve3(clipPts, false, 'catmullrom', 0.1);
+    const clipMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(clipCurve, 24, 0.0009, 6, false),
+      brushedBrassMat
+    );
+    dossierGroup.add(clipMesh);
+
+    // 6B. Hero Cloned Debit Card (ISO ID-1: 85.6mm x 54mm) resting on dossier corner
+    const cardMat = new THREE.MeshStandardMaterial({
+      map: createClonedCardTexture(),
+      roughness: 0.34,
+      metalness: 0.22
+    });
+    const clonedCard = new THREE.Mesh(new THREE.BoxGeometry(0.0856, 0.0012, 0.054), cardMat);
+    clonedCard.position.set(-0.39, TABLE_Y + 0.0072, 0.31);
+    clonedCard.rotation.y = -0.34;
+    clonedCard.castShadow = true;
+    clonedCard.receiveShadow = true;
+    warTable.add(clonedCard);
+
+    // 6C. Low-Poly Brushed-Brass Evidence Tent ("E-01")
+    const tentGroup = new THREE.Group();
+    tentGroup.position.set(-0.275, TABLE_Y + 0.0004, 0.315);
+    tentGroup.rotation.y = 0.26;
+    warTable.add(tentGroup);
+
+    const tentW = 0.046;
+    const tentSideLen = 0.044;
+    const tentThick = 0.0018;
+    const tentAngle = 0.46; // ~26 deg off vertical
+
+    const frontPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(tentW, tentSideLen, tentThick),
+      brushedBrassMat
+    );
+    frontPanel.position.set(0, Math.cos(tentAngle) * tentSideLen * 0.5, Math.sin(tentAngle) * tentSideLen * 0.5);
+    frontPanel.rotation.x = -tentAngle;
+    frontPanel.castShadow = true;
+    tentGroup.add(frontPanel);
+
+    const backPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(tentW, tentSideLen, tentThick),
+      brushedBrassMat
+    );
+    backPanel.position.set(0, Math.cos(tentAngle) * tentSideLen * 0.5, -Math.sin(tentAngle) * tentSideLen * 0.5);
+    backPanel.rotation.x = tentAngle;
+    backPanel.castShadow = true;
+    tentGroup.add(backPanel);
+
+    // High-contrast engraved "E-01" plate on front face
+    const e01Mat = new THREE.MeshStandardMaterial({
+      map: createNameplateTexture('E-01'),
+      roughness: 0.36,
+      metalness: 0.72
+    });
+    const e01Face = new THREE.Mesh(new THREE.PlaneGeometry(tentW * 0.90, tentSideLen * 0.48), e01Mat);
+    e01Face.position.set(0, frontPanel.position.y + 0.002, frontPanel.position.z + 0.0013);
+    e01Face.rotation.x = -tentAngle;
+    tentGroup.add(e01Face);
+
+    // 6D. 5 Low-Poly Chamfered Brushed-Brass Map Pins
+    const pinCoords = [
+      [-0.19, 0.04],   // Pune Origin Hub
+      [0.08, -0.10],   // Hong Kong SWIFT Node
+      [0.31, -0.12],   // APAC Cluster Node
+      [0.52, 0.04],    // Global Cash-Out Node
+      [-0.33, -0.12]   // European Relay Node
+    ];
+
+    pinCoords.forEach(([px, pz]) => {
+      const puck = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.006, 0.0075, 0.005, 8),
+        brushedBrassMat
+      );
+      puck.position.set(px, TABLE_Y + 0.0039, pz);
+      puck.castShadow = true;
+      warTable.add(puck);
+    });
+
+    // =========================================================================
+    // 7. ANIMATED 3D VERMILION ROUTING ARCS (STAGGERED DRAW-RANGE + PULSE TIPS)
+    // =========================================================================
+    const arcMat = new THREE.MeshStandardMaterial({
+      color: '#e62619',
+      emissive: '#ff2214',
+      emissiveIntensity: 3.1,
+      roughness: 0.25,
+      metalness: 0.1
+    });
+
+    const tipMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: '#ff3b2e',
+      emissiveIntensity: 5.5,
+      roughness: 0.1
+    });
+
+    const originPos = new THREE.Vector3(-0.19, TABLE_Y + 0.006, 0.04);
+    const arcSpecs = [
+      { end: new THREE.Vector3(-0.33, TABLE_Y + 0.006, -0.12), height: 0.068, startSec: 1.2, endSec: 4.2 },
+      { end: new THREE.Vector3(0.08, TABLE_Y + 0.006, -0.10),  height: 0.095, startSec: 1.8, endSec: 5.0 },
+      { end: new THREE.Vector3(0.31, TABLE_Y + 0.006, -0.12),  height: 0.125, startSec: 2.5, endSec: 6.0 },
+      { end: new THREE.Vector3(0.52, TABLE_Y + 0.006, 0.04),   height: 0.145, startSec: 3.2, endSec: 6.8 },
+      { end: new THREE.Vector3(0.58, TABLE_Y + 0.006, -0.16),  height: 0.165, startSec: 3.8, endSec: 7.5 }
+    ];
+
+    const tubularSegments = 96;
+    const radialSegments = 8;
+    const totalIndices = tubularSegments * radialSegments * 6;
+
+    const animatedArcs = arcSpecs.map((spec) => {
+      const mid = new THREE.Vector3().addVectors(originPos, spec.end).multiplyScalar(0.5);
+      mid.y = TABLE_Y + spec.height;
+
+      const curve = new THREE.QuadraticBezierCurve3(originPos, mid, spec.end);
+      const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, 0.0021, radialSegments, false);
+      tubeGeo.setDrawRange(0, 0);
+
+      const tubeMesh = new THREE.Mesh(tubeGeo, arcMat);
+      warTable.add(tubeMesh);
+
+      const tipMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.0046, 0), tipMat);
+      tipMesh.visible = false;
+      warTable.add(tipMesh);
+
+      return { ...spec, curve, tubeGeo, tubeMesh, tipMesh };
+    });
+
+    // =========================================================================
+    // 8. ARCHIVAL FORENSIC NOIR LIGHTING & FLOATING DUST MOTES
+    // =========================================================================
+    // 8A. Overhead Archive Pool (Tight 42° cone over the War Table)
+    const overheadPool = new THREE.SpotLight('#ffe8d1', 6.5, 4.5, THREE.MathUtils.degToRad(42), 0.58, 1.3);
+    overheadPool.position.set(0.04, TABLE_Y + 1.45, 0.02);
+    overheadPool.target.position.set(0.04, TABLE_Y, 0.02);
+    overheadPool.castShadow = true;
+    overheadPool.shadow.mapSize.set(2048, 2048);
+    overheadPool.shadow.bias = -0.0003;
+    scene.add(overheadPool, overheadPool.target);
+
+    // 8B. Cool Forensic Rim Light (Sculpts low-poly landmass ridges & acrylic edges)
+    const coolRim = new THREE.DirectionalLight('#9cc2ff', 1.45);
+    coolRim.position.set(1.35, TABLE_Y + 0.62, -1.05);
+    coolRim.target.position.set(-0.08, TABLE_Y + 0.06, 0.02);
+    scene.add(coolRim, coolRim.target);
+
+    // 8C. Low Warm Grazing Key (Rakes across E-01 tent, cloned card, dossier & S-01 brass)
+    const grazingKey = new THREE.SpotLight('#ffb870', 4.8, 3.2, THREE.MathUtils.degToRad(36), 0.65, 1.2);
+    grazingKey.position.set(-1.18, TABLE_Y + 0.44, 0.72);
+    grazingKey.target.position.set(-0.33, TABLE_Y + 0.03, 0.22);
+    grazingKey.castShadow = true;
+    grazingKey.shadow.mapSize.set(1024, 1024);
+    grazingKey.shadow.bias = -0.0004;
+    scene.add(grazingKey, grazingKey.target);
+
+    // 8D. Subtle Steel-Blue Backdrop Wall Wash (Prevents pure #000000 glass crush)
+    const backdropWash = new THREE.PointLight('#253752', 1.6, 5.0, 1.5);
+    backdropWash.position.set(0.1, TABLE_Y + 0.75, -1.75);
+    scene.add(backdropWash);
+
+    // 8E. Animated Pune Hub Vermilion Practical Spill Light
+    const hubRedLight = new THREE.PointLight('#ff2417', 0.0, 0.85, 1.8);
+    hubRedLight.position.set(-0.19, TABLE_Y + 0.055, 0.04);
+    scene.add(hubRedLight);
+
+    // 8F. 120 Subtle Atmospheric Dust Motes drifting in the overhead light cone
+    const moteCount = 120;
+    const motePos = new Float32Array(moteCount * 3);
+    const moteSeeds = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3 + 0] = (Math.random() - 0.5) * 1.9;
+      motePos[i * 3 + 1] = TABLE_Y + 0.04 + Math.random() * 0.85;
+      motePos[i * 3 + 2] = (Math.random() - 0.5) * 1.05;
+      moteSeeds[i * 3 + 0] = Math.random() * Math.PI * 2;
+      moteSeeds[i * 3 + 1] = 0.15 + Math.random() * 0.35;
+      moteSeeds[i * 3 + 2] = 0.008 + Math.random() * 0.015;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: '#cfd7e6',
+      size: 0.0042,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false
+    });
+    const dustMotes = new THREE.Points(moteGeo, moteMat);
+    scene.add(dustMotes);
+
+    // =========================================================================
+    // 9. CHOREOGRAPHED DIRECTOR CAMERAS (CAM 01, CAM 02, CAM 03, FREE ORBIT)
+    // =========================================================================
+    let activeCamMode = 0;
+    const camNotes = [
+      'DOLLY + FOCUS RACK: CLONED CARD → S-01 → GLOBAL ARCS',
+      'VERTICAL CRANE DESCENT OVER CARTOGRAPHIC GRID',
+      '100MM LATERAL SLIDER: E-01 BRASS → CLONED CARD → ₹94.42 CR',
+      'DRAG TO ORBIT · RIGHT-DRAG TO PAN · SCROLL TO ZOOM'
+    ];
+
+    function smoothstep(edge0, edge1, x) {
+      const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function updateDirectorCamera(tSec) {
+      const u = THREE.MathUtils.clamp(tSec / 10.0, 0, 1);
+      const ease = smoothstep(0, 1, u);
+
+      if (activeCamMode === 0) {
+        // CAM 01 // HERO ARC: Low foreground reveal sweeping into full 4-standee network
+        camera.fov = 34;
+        camera.position.set(
+          THREE.MathUtils.lerp(-0.56, 0.08, ease),
+          TABLE_Y + THREE.MathUtils.lerp(0.21, 0.54, ease),
+          THREE.MathUtils.lerp(0.84, 1.24, ease)
+        );
+        camera.lookAt(
+          THREE.MathUtils.lerp(-0.31, 0.08, ease),
+          TABLE_Y + THREE.MathUtils.lerp(0.04, 0.08, ease),
+          THREE.MathUtils.lerp(0.21, -0.02, ease)
+        );
+        camera.updateProjectionMatrix();
+      } else if (activeCamMode === 1) {
+        // CAM 02 // OVERHEAD MAP: Dead-level vertical crane descent with subtle drift
+        camera.fov = 38;
+        camera.position.set(
+          0.06,
+          TABLE_Y + THREE.MathUtils.lerp(1.52, 1.06, ease),
+          0.02
+        );
+        camera.lookAt(0.06, TABLE_Y, 0.02);
+        camera.rotation.z = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(-2.5, 2.5, ease));
+        camera.updateProjectionMatrix();
+      } else if (activeCamMode === 2) {
+        // CAM 03 // MACRO DOSSIER: Slow lateral slider skimming E-01, card & ₹94.42 CR stamp
+        camera.fov = 26;
+        camera.position.set(
+          THREE.MathUtils.lerp(-0.18, -0.44, ease),
+          TABLE_Y + 0.115,
+          0.69
+        );
+        camera.lookAt(
+          THREE.MathUtils.lerp(-0.31, -0.45, ease),
+          TABLE_Y + 0.016,
+          0.26
+        );
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // =========================================================================
+    // 10. TIMELINE STATE, HUD SYNCHRONIZATION & INTERACTIVE CONTROLS
+    // =========================================================================
+    let isPlaying = true;
+    let timelineSec = 0.0;
+    const DURATION_SEC = 10.0;
+    const TOTAL_FRAMES = 240;
+    let lastTimestamp = performance.now();
+
+    const scrubber = document.getElementById('timeline-scrubber');
+    const btnPlay = document.getElementById('btn-play');
+    const btnRestart = document.getElementById('btn-restart');
+    const btnToggleHud = document.getElementById('btn-toggle-hud');
+    const btnRestoreHud = document.getElementById('btn-restore-hud');
+    const hudTop = document.getElementById('hud-top');
+    const hudBottom = document.getElementById('hud-bottom');
+
+    const readoutTime = document.getElementById('readout-time');
+    const readoutNodes = document.getElementById('readout-nodes');
+    const readoutAmount = document.getElementById('readout-amount');
+    const readoutFrame = document.getElementById('readout-frame');
+    const readoutShotNote = document.getElementById('readout-shot-note');
+
+    function updateSceneAtTime(tSec) {
+      // 1. Update animated 3D routing arcs
+      let activeArcFraction = 0;
+      animatedArcs.forEach((arc) => {
+        const raw = THREE.MathUtils.clamp((tSec - arc.startSec) / (arc.endSec - arc.startSec), 0, 1);
+        const eased = smoothstep(0, 1, raw);
+        activeArcFraction += eased;
+
+        const drawCount = Math.floor((eased * totalIndices) / 6) * 6;
+        arc.tubeGeo.setDrawRange(0, drawCount);
+
+        if (eased > 0.01 && eased < 0.995) {
+          arc.tipMesh.visible = true;
+          arc.curve.getPointAt(eased, arc.tipMesh.position);
+        } else {
+          arc.tipMesh.visible = false;
+        }
+      });
+
+      // 2. Ramp Pune hub vermilion spill light as arcs ignite
+      const hubGlow = smoothstep(1.0, 3.6, tSec);
+      hubRedLight.intensity = hubGlow * (1.45 + Math.sin(tSec * 5.0) * 0.15);
+
+      // 3. Subtle dust mote drift
+      const posAttr = moteGeo.attributes.position;
+      for (let i = 0; i < moteCount; i++) {
+        const phase = moteSeeds[i * 3 + 0];
+        const speed = moteSeeds[i * 3 + 1];
+        const amp = moteSeeds[i * 3 + 2];
+        posAttr.setX(i, posAttr.getX(i) + Math.sin(tSec * speed + phase) * amp * 0.03);
+        posAttr.setY(i, TABLE_Y + 0.05 + ((moteSeeds[i * 3 + 0] * 0.13 + tSec * 0.012) % 0.85));
+      }
+      posAttr.needsUpdate = true;
+
+      // 4. Camera choreography (unless in Free Orbit)
+      if (activeCamMode !== 3) {
+        updateDirectorCamera(tSec);
+      } else {
+        controls.update();
+      }
+
+      // 5. Synchronized documentary telemetry readouts (15:02 IST -> 17:28 IST, ₹0 -> ₹94.42 Cr)
+      const heistProgress = smoothstep(1.2, 8.2, tSec);
+      const totalMinutes = Math.round(heistProgress * 146); // 146 minutes from 15:02 to 17:28
+      const hh = 15 + Math.floor((2 + totalMinutes) / 60);
+      const mm = (2 + totalMinutes) % 60;
+      const ss = Math.floor((tSec * 23) % 60);
+      readoutTime.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')} IST`;
+
+      const countries = Math.max(1, Math.round(1 + heistProgress * 27));
+      readoutNodes.textContent = `${String(countries).padStart(2, '0')} / 28 COUNTRIES`;
+
+      const crore = (heistProgress * 94.42).toFixed(2);
+      readoutAmount.textContent = `₹${crore.padStart(5, '0')} CR`;
+
+      const frameNum = Math.min(TOTAL_FRAMES, Math.floor(tSec * 24) + 1);
+      readoutFrame.textContent = `FRM ${String(frameNum).padStart(3, '0')} / ${TOTAL_FRAMES} · ${tSec.toFixed(1)}s`;
+      scrubber.value = tSec.toFixed(2);
+    }
+
+    // Camera switcher UI
+    const camButtons = document.querySelectorAll('.cam-btn');
+    function setCameraMode(modeIndex) {
+      activeCamMode = modeIndex;
+      camButtons.forEach((btn, idx) => {
+        if (idx === modeIndex) {
+          btn.className = 'cam-btn active bg-[#c59b48] text-[#0b0d10] font-semibold rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors';
+        } else {
+          btn.className = 'cam-btn bg-[#151921] hover:bg-[#1e2430] text-[#b4bcc8] border border-[#272e3b] rounded px-2.5 py-1 text-[10px] tracking-wider uppercase transition-colors';
+        }
+      });
+      readoutShotNote.textContent = camNotes[modeIndex];
+
+      if (modeIndex === 3) {
+        controls.enabled = true;
+        controls.target.set(0.02, TABLE_Y + 0.06, 0.04);
+        controls.update();
+      } else {
+        controls.enabled = false;
+        updateDirectorCamera(timelineSec);
+      }
+    }
+
+    camButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setCameraMode(Number(btn.dataset.cam));
+      });
+    });
+
+    // Play / Pause / Scrub / Reset
+    function setPlaying(state) {
+      isPlaying = state;
+      btnPlay.textContent = isPlaying ? 'PAUSE' : 'PLAY';
+    }
+
+    btnPlay.addEventListener('click', () => setPlaying(!isPlaying));
+    btnRestart.addEventListener('click', () => {
+      timelineSec = 0;
+      setPlaying(true);
+      updateSceneAtTime(0);
+    });
+
+    scrubber.addEventListener('input', (e) => {
+      setPlaying(false);
+      timelineSec = parseFloat(e.target.value);
+      updateSceneAtTime(timelineSec);
+    });
+
+    // HUD Toggle (H key or button)
+    let hudVisible = true;
+    function toggleHud() {
+      hudVisible = !hudVisible;
+      hudTop.classList.toggle('hud-hidden', !hudVisible);
+      hudBottom.classList.toggle('hud-hidden', !hudVisible);
+      btnRestoreHud.classList.toggle('hidden', hudVisible);
+    }
+
+    btnToggleHud.addEventListener('click', toggleHud);
+    btnRestoreHud.addEventListener('click', toggleHud);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'h' || e.key === 'H') toggleHud();
+      if (e.key === ' ') {
+        e.preventDefault();
+        setPlaying(!isPlaying);
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        timelineSec = 0;
+        setPlaying(true);
+      }
+      if (['1', '2', '3', '4'].includes(e.key)) {
+        setCameraMode(Number(e.key) - 1);
+      }
+    });
+
+    // Responsive Resize Handler
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
+    });
+
+    // =========================================================================
+    // 11. MAIN ANIMATION LOOP
+    // =========================================================================
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTimestamp) / 1000, 0.1);
+      lastTimestamp = now;
+
+      if (isPlaying) {
+        timelineSec += dt;
+        if (timelineSec > DURATION_SEC) {
+          timelineSec = 0.0; // Seamless 10s loop
+        }
+      }
+
+      updateSceneAtTime(timelineSec);
+      composer.render();
+    }
+
+    window.onload = () => {
+      setCameraMode(0);
+      updateSceneAtTime(0);
+      lastTimestamp = performance.now();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>

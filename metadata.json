@@ -1,0 +1,6 @@
+{
+  "name": "Cosmos Bank Heist — Forensic War Room",
+  "description": "Photorealistic true-crime documentary 3D forensic reconstruction of the August 11, 2018 Cosmos Co-op Bank cyber heist across 28 countries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
