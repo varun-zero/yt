@@ -71,12 +71,12 @@ export function createSc02MaterialPalette(textures: Sc02Textures): Sc02MaterialP
     roughnessMap: textures.brushedMetal.roughnessMap,
     normalMap: textures.brushedMetal.normalMap,
     normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.36,
+    roughness: 0.42, // photoreal: real HDRI exposes over-mirrored brushing; satin it down
     metalness: 0.86,
-    anisotropy: 0.55,
+    anisotropy: 0.3,
     clearcoat: 0.06,
     clearcoatRoughness: 0.32,
-    envMapIntensity: 1.55,
+    envMapIntensity: 0.95,
   });
 
   const brushedStainless = new THREE.MeshPhysicalMaterial({
@@ -605,15 +605,26 @@ export function buildVestibuleSet(
   // Soft radial bokeh texture helper for warm 2700K Indian sodium streetlamp + passing traffic lights
   const makeBokehTex = (c0: string, c1: string, c2: string) => {
     const bc = document.createElement('canvas');
-    bc.width = bc.height = 128;
+    // Photoreal pass: light seen through frosted/dirty glass scatters into a Gaussian-like halo,
+    // not a hard-edged CG disc. Many stops with exponential falloff -> no visible rim.
+    bc.width = bc.height = 256;
     const bCtx = bc.getContext('2d')!;
-    const bg = bCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    bg.addColorStop(0.0, c0);
-    bg.addColorStop(0.30, c1);
-    bg.addColorStop(0.64, c2);
-    bg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    const bg = bCtx.createRadialGradient(128, 128, 0, 128, 128, 127);
+    const parse = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+    const [r0, g0, b0, a0] = parse(c0);
+    const [r1, g1, b1] = parse(c1);
+    const [r2, g2, b2] = parse(c2);
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const w = Math.min(1, t / 0.45);
+      const r = t < 0.45 ? r0 + (r1 - r0) * w : r1 + (r2 - r1) * Math.min(1, (t - 0.45) / 0.55);
+      const g = t < 0.45 ? g0 + (g1 - g0) * w : g1 + (g2 - g1) * Math.min(1, (t - 0.45) / 0.55);
+      const b = t < 0.45 ? b0 + (b1 - b0) * w : b1 + (b2 - b1) * Math.min(1, (t - 0.45) / 0.55);
+      const a = a0 * Math.exp(-6.5 * t * t) * (1 - t * t);
+      bg.addColorStop(t, `rgba(${r.toFixed(0)}, ${g.toFixed(0)}, ${b.toFixed(0)}, ${a.toFixed(4)})`);
+    }
     bCtx.fillStyle = bg;
-    bCtx.fillRect(0, 0, 128, 128);
+    bCtx.fillRect(0, 0, 256, 256);
     const t = new THREE.CanvasTexture(bc);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -1789,7 +1800,7 @@ export function buildClonedDebitCard(
   const cardBody = new THREE.Mesh(
     cardGeo,
     new THREE.MeshPhysicalMaterial({
-      color: '#111419',
+      color: '#e4e1da' /* blank white PVC card stock */,
       roughness: 0.34,
       metalness: 0.06,
       clearcoat: 0.42,
@@ -1836,6 +1847,7 @@ export function buildClonedDebitCard(
     }),
   );
   chipPad.position.set(chipCenterX, thickness / 2 + 0.00036, chipCenterZ);
+  chipPad.visible = false; // blank magstripe clone: no EMV chip
   group.add(chipPad);
 
   // Sharp Stamp Vermilion card edge rails

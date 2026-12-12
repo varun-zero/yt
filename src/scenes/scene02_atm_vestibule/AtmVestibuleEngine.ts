@@ -14,6 +14,7 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { applyPhotorealPass } from '../shared/photorealPass';
 
 import {
   ATM_ANCHOR,
@@ -268,6 +269,9 @@ export class AtmVestibuleEngine {
 
     this.volumetricCone = buildAtmVolumetricLightPool();
     this.scene.add(this.volumetricCone);
+
+    // Photoreal look-dev pass: chamfered hardware edges + deterministic world-space roughness/albedo breakup
+    applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.24, albedoBreakup: 0.07 });
 
     // =========================================================================
     // 5. NATURAL MULTI-TEMPERATURE 3:00 AM INDIAN NIGHT ATM LIGHTING RIG
@@ -538,10 +542,11 @@ export class AtmVestibuleEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
+      applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.24, albedoBreakup: 0.07 });
 
       if (pbr.envMap) {
         this.scene.environment = pbr.envMap;
-        this.scene.environmentIntensity = 0.20;
+        this.scene.environmentIntensity = 0.12; // photoreal: night HDRI is fill/reflection only, keep 3 AM low-key
       }
 
       if (this.isSoftwareGl) {

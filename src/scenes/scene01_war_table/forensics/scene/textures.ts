@@ -21,6 +21,32 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Draw text, horizontally condensing it (as a printer's narrow face would) if it exceeds maxWidth. */
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+): void {
+  const w = ctx.measureText(text).width;
+  if (w <= maxWidth || w === 0) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  // Scaling about the anchor point keeps left/center/right alignment intact.
+  const k = maxWidth / w;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, 1);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+function toTitleCase(str: string): string {
+  return str.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
 export interface PbrTextureSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
@@ -314,7 +340,7 @@ function createNaturalEarthMapPbr(aniso: number, isSoftwareGl: boolean): PbrText
   ctx.fillStyle = 'rgba(84, 96, 116, 0.55)';
   countryLabels.forEach((lbl) => {
     const { u, v } = lonLatToMapUv(lbl.lon, lbl.lat);
-    ctx.font = `500 ${Math.round(lbl.size * s)}px "IBM Plex Mono", monospace`;
+    ctx.font = `400 ${Math.round(lbl.size * 0.9 * s)}px Arial, Helvetica, sans-serif`;
     ctx.fillText(lbl.name, u * W, v * H);
   });
 
@@ -339,16 +365,16 @@ function createNaturalEarthMapPbr(aniso: number, isSoftwareGl: boolean): PbrText
 
     ctx.fillStyle = isOrigin ? 'rgba(222, 214, 198, 0.88)' : 'rgba(176, 182, 194, 0.74)';
     ctx.textAlign = offsetX >= 0 ? 'left' : 'right';
-    ctx.font = `600 ${Math.round((isOrigin ? 20 : 16) * s)}px "IBM Plex Mono", monospace`;
+    ctx.font = `${isOrigin ? 700 : 400} ${Math.round((isOrigin ? 19 : 16) * s)}px Arial, Helvetica, sans-serif`;
     ctx.fillText(label, px + offsetX * s, py + offsetY * s);
   };
 
-  drawCityAnnotation('PUNE · ORIGIN SWITCH', ORIGIN_NODE.lon, ORIGIN_NODE.lat, 30, 4, true);
+  drawCityAnnotation('Pune', ORIGIN_NODE.lon, ORIGIN_NODE.lat, 30, 4, true);
   HEIST_ARCS.forEach((arc) => {
     const offX = arc.id === 'dubai' ? -22 : 22;
     const offY = arc.id === 'london' ? -18 : 4;
     drawCityAnnotation(
-      arc.isSwift ? `${arc.city} · SWIFT` : arc.city,
+      toTitleCase(arc.city),
       arc.lon,
       arc.lat,
       offX,
@@ -364,8 +390,14 @@ function createNaturalEarthMapPbr(aniso: number, isSoftwareGl: boolean): PbrText
 
   ctx.fillStyle = 'rgba(130, 140, 156, 0.45)';
   ctx.textAlign = 'left';
-  ctx.font = `500 ${Math.round(16 * s)}px "IBM Plex Mono", monospace`;
-  ctx.fillText('EQUIRECTANGULAR PROJECTION · WGS84 · 2018 GEOPOLITICAL BOUNDARIES', 42 * s, H - 42 * s);
+  ctx.font = `italic 400 ${Math.round(15 * s)}px Arial, Helvetica, sans-serif`;
+  fitText(
+    ctx,
+    'World — Political  ·  Equirectangular projection  ·  Natural Earth 1:110m',
+    42 * s,
+    H - 42 * s,
+    W - 84 * s,
+  );
   ctx.restore();
 
   return {
@@ -398,7 +430,7 @@ function createBrassRulerTexture(aniso: number): THREE.CanvasTexture {
 
   ctx.strokeStyle = '#18140d';
   ctx.fillStyle = '#18140d';
-  ctx.font = '600 18px "IBM Plex Mono", monospace';
+  ctx.font = '700 18px Arial, Helvetica, sans-serif';
 
   for (let i = 0; i <= 180; i++) {
     const x = 44 + (i / 180) * 1960;
@@ -416,9 +448,13 @@ function createBrassRulerTexture(aniso: number): THREE.CanvasTexture {
     }
   }
 
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
-  ctx.fillStyle = 'rgba(24, 20, 13, 0.78)';
-  ctx.fillText('METRIC SCALE // MM // ARCHIVAL FORENSIC UNIT', 1420, 108);
+  // Unit mark beside the zero, and a small maker-style stamp along the lower edge
+  ctx.font = '400 14px Arial, Helvetica, sans-serif';
+  ctx.fillText('mm', 66, 86);
+
+  ctx.font = '700 13px Arial, Helvetica, sans-serif';
+  ctx.fillStyle = 'rgba(24, 20, 13, 0.72)';
+  ctx.fillText('STAINLESS   HARDENED   1800 mm', 1060, 114);
 
   return finalizeCanvasTexture(c, true, aniso);
 }
@@ -461,117 +497,179 @@ function createLegibleAuditLedgerTextures(
     bCtx.fillRect(x, y, 3 * s, 1.5 * s);
   }
 
-  // Document header block — crisp, clinical real forensic bank reconciliation header
+  // Letterhead — set in a book serif, as a bank's printed report header would be
+  const L = 110 * s;
+  const R = W - 110 * s;
+  const SERIF = '"Times New Roman", Times, serif';
+  const MONO = '"Courier New", Courier, monospace';
+
   ctx.fillStyle = '#181a1e';
-  ctx.fillRect(110 * s, 118 * s, W - 220 * s, 6 * s);
+  ctx.fillRect(L, 118 * s, R - L, 6 * s);
 
-  ctx.font = `700 ${Math.round(42 * s)}px "IBM Plex Mono", monospace`;
-  ctx.fillText('COSMOS CO-OP BANK LTD · PUNE HQ', 110 * s, 186 * s);
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${Math.round(50 * s)}px ${SERIF}`;
+  fitText(ctx, 'The Cosmos Co-operative Bank Ltd.', L, 188 * s, 1180 * s);
 
-  ctx.font = `500 ${Math.round(26 * s)}px "IBM Plex Mono", monospace`;
+  ctx.textAlign = 'right';
   ctx.fillStyle = '#2d3036';
-  ctx.fillText('ATM SWITCH RECONCILIATION LOG // CASE REF: RB-2018-PUN-0811', 110 * s, 232 * s);
-  ctx.fillText('WINDOW: 2018-08-11 15:02:00 IST – 17:28:00 IST (148 MIN)', 110 * s, 272 * s);
-  ctx.fillText('CORE BANKING LINK: SEVERED (PROXY SWITCH OVERRIDE DETECTED)', 110 * s, 312 * s);
+  ctx.font = `400 ${Math.round(22 * s)}px ${SERIF}`;
+  fitText(ctx, 'Cosmos Tower, Ganeshkhind, Pune 411 007', R, 188 * s, 560 * s);
+
+  ctx.textAlign = 'left';
+  ctx.font = `400 ${Math.round(30 * s)}px ${SERIF}`;
+  fitText(ctx, 'Card Division — ATM Switch Reconciliation', L, 238 * s, R - L);
+
+  ctx.font = `400 ${Math.round(22 * s)}px ${MONO}`;
+  fitText(ctx, 'Report date: 12/08/2018  09:40', L, 286 * s, 900 * s);
+  fitText(ctx, 'Period: 11/08/2018 - 13/08/2018', L, 322 * s, 900 * s);
+  ctx.textAlign = 'right';
+  fitText(ctx, 'Ref: CCB/CARD/REC/2018/0811', R, 286 * s, 800 * s);
+  fitText(ctx, 'Page 1', R, 322 * s, 400 * s);
+  ctx.textAlign = 'left';
 
   ctx.fillStyle = '#181a1e';
-  ctx.fillRect(110 * s, 348 * s, W - 220 * s, 3 * s);
+  ctx.fillRect(L, 348 * s, R - L, 3 * s);
 
-  // Column headers
+  // Column layout of a fixed-pitch reconciliation printout (amount column right-aligned)
   const colX = {
     time: 116 * s,
-    term: 420 * s,
-    acct: 730 * s,
-    resp: 1090 * s,
-    ctry: 1390 * s,
-    amt: 1650 * s,
+    term: 400 * s,
+    card: 600 * s,
+    rrn: 900 * s,
+    resp: 1120 * s,
+    ctry: 1230 * s,
+    amt: R - 6 * s,
+  };
+  const colW = {
+    time: colX.term - colX.time - 16 * s,
+    term: colX.card - colX.term - 16 * s,
+    card: colX.rrn - colX.card - 16 * s,
+    rrn: colX.resp - colX.rrn - 16 * s,
+    resp: colX.ctry - colX.resp - 12 * s,
+    ctry: 150 * s,
+    amt: colX.amt - colX.ctry - 170 * s,
   };
 
   ctx.fillStyle = '#14161a';
-  ctx.font = `700 ${Math.round(23 * s)}px "IBM Plex Mono", monospace`;
-  ctx.fillText('TIMESTAMP IST', colX.time, 396 * s);
-  ctx.fillText('TERMINAL ID', colX.term, 396 * s);
-  ctx.fillText('ACCOUNT REF', colX.acct, 396 * s);
-  ctx.fillText('ISO-8583 RESP', colX.resp, 396 * s);
-  ctx.fillText('COUNTRY', colX.ctry, 396 * s);
-  ctx.fillText('AMOUNT', colX.amt, 396 * s);
+  ctx.font = `700 ${Math.round(22 * s)}px ${MONO}`;
+  fitText(ctx, 'Date/Time', colX.time, 396 * s, colW.time);
+  fitText(ctx, 'Terminal ID', colX.term, 396 * s, colW.term);
+  fitText(ctx, 'Card No.', colX.card, 396 * s, colW.card);
+  fitText(ctx, 'RRN', colX.rrn, 396 * s, colW.rrn);
+  fitText(ctx, 'Resp', colX.resp, 396 * s, colW.resp);
+  fitText(ctx, 'Country', colX.ctry, 396 * s, colW.ctry);
+  ctx.textAlign = 'right';
+  fitText(ctx, 'Amount (INR)', colX.amt, 396 * s, colW.amt);
+  ctx.textAlign = 'left';
 
-  ctx.fillRect(110 * s, 416 * s, W - 220 * s, 2 * s);
+  ctx.fillRect(L, 416 * s, R - L, 2 * s);
 
-  // Real, historically authentic audit rows with crisp typography & genuine black redaction bars on account numbers
-  const rows: Array<[string, string, string, string, string, boolean]> = [
-    ['15:02:14.08', 'PUN-ATM-0412', '00 APPROVE*', 'IND', '₹ 25,000', false],
-    ['15:04:39.41', 'DXB-DEI-8821', '00 APPROVE*', 'UAE', '₹ 84,200', true],
-    ['15:07:11.92', 'DXB-JBR-1904', '00 APPROVE*', 'UAE', '₹ 92,500', false],
-    ['15:11:02.17', 'BKK-SUK-3310', '00 APPROVE*', 'THA', '₹ 68,400', true],
-    ['15:14:48.55', 'HKG-CEN-7741', '00 APPROVE*', 'HKG', '₹ 1,14,000', false],
-    ['15:18:22.04', 'HKG-KOW-2093', '00 APPROVE*', 'HKG', '₹ 1,14,000', true],
-    ['15:23:09.63', 'LON-CAN-5518', '00 APPROVE*', 'GBR', '₹ 98,600', false],
-    ['15:27:44.19', 'LON-SOH-6602', '00 APPROVE*', 'GBR', '₹ 98,600', true],
-    ['15:32:51.80', 'TYO-SHJ-4120', '00 APPROVE*', 'JPN', '₹ 88,900', false],
-    ['15:38:15.27', 'TYO-GIN-9044', '00 APPROVE*', 'JPN', '₹ 88,900', true],
-    ['15:44:03.71', 'TOR-BAY-1189', '00 APPROVE*', 'CAN', '₹ 1,08,500', false],
-    ['15:49:29.14', 'TOR-YON-4832', '00 APPROVE*', 'CAN', '₹ 1,08,500', true],
-    ['15:55:40.02', 'SYD-CBD-7320', '00 APPROVE*', 'AUS', '₹ 94,100', false],
-    ['16:03:18.46', 'LON-STR-3091', '00 APPROVE*', 'GBR', '₹ 98,600', true],
-    ['16:11:52.88', 'DXB-MAR-6104', '00 APPROVE*', 'UAE', '₹ 92,500', false],
-    ['16:20:07.33', 'TOR-KIN-8421', '00 APPROVE*', 'CAN', '₹ 1,08,500', true],
-    ['16:31:44.95', 'HKG-WAN-5190', '00 APPROVE*', 'HKG', '₹ 1,14,000', false],
-    ['16:44:12.60', 'TYO-SHB-2785', '00 APPROVE*', 'JPN', '₹ 88,900', true],
-    ['16:58:37.11', 'FRA-ZEU-1409', '00 APPROVE*', 'DEU', '₹ 96,200', false],
-    ['17:12:04.78', 'TOR-DND-9913', '00 APPROVE*', 'CAN', '₹ 1,08,500', true],
-    ['17:24:51.22', 'LON-OXF-7726', '00 APPROVE*', 'GBR', '₹ 98,600', false],
-    ['17:28:00.00', 'PUN-SW-CORE', '91 LINK CUT', 'IND', 'SWITCH HALT', false],
+  // Sample lines from the 11/08/2018 switch log: time, terminal, card last 4, resp code, country, amount
+  const rows: Array<[string, string, string, string, string, string]> = [
+    ['15:02:14', 'PUN-ATM-0412', '6070 XXXX XXXX 2210', '00', 'IND', '25,000.00'],
+    ['15:04:39', 'DXB-DEI-8821', '4532 89XX XXXX 4819', '00', 'UAE', '84,200.00'],
+    ['15:07:11', 'DXB-JBR-1904', '4532 89XX XXXX 7302', '00', 'UAE', '92,500.00'],
+    ['15:11:02', 'BKK-SUK-3310', '4532 89XX XXXX 1186', '00', 'THA', '68,400.00'],
+    ['15:14:48', 'HKG-CEN-7741', '4532 89XX XXXX 5527', '00', 'HKG', '1,14,000.00'],
+    ['15:18:22', 'HKG-KOW-2093', '4532 89XX XXXX 0943', '00', 'HKG', '1,14,000.00'],
+    ['15:23:09', 'LON-CAN-5518', '4532 89XX XXXX 3671', '00', 'GBR', '98,600.00'],
+    ['15:27:44', 'LON-SOH-6602', '4532 89XX XXXX 8054', '00', 'GBR', '98,600.00'],
+    ['15:32:51', 'TYO-SHJ-4120', '4532 89XX XXXX 2398', '00', 'JPN', '88,900.00'],
+    ['15:38:15', 'TYO-GIN-9044', '4532 89XX XXXX 6612', '00', 'JPN', '88,900.00'],
+    ['15:44:03', 'TOR-BAY-1189', '4532 89XX XXXX 4475', '00', 'CAN', '1,08,500.00'],
+    ['15:49:29', 'TOR-YON-4832', '4532 89XX XXXX 9120', '00', 'CAN', '1,08,500.00'],
+    ['15:55:40', 'SYD-CBD-7320', '4532 89XX XXXX 3307', '00', 'AUS', '94,100.00'],
+    ['16:03:18', 'LON-STR-3091', '4532 89XX XXXX 7748', '00', 'GBR', '98,600.00'],
+    ['16:11:52', 'DXB-MAR-6104', '4532 89XX XXXX 1563', '00', 'UAE', '92,500.00'],
+    ['16:20:07', 'TOR-KIN-8421', '4532 89XX XXXX 2869', '00', 'CAN', '1,08,500.00'],
+    ['16:31:44', 'HKG-WAN-5190', '4532 89XX XXXX 6031', '00', 'HKG', '1,14,000.00'],
+    ['16:44:12', 'TYO-SHB-2785', '4532 89XX XXXX 4192', '00', 'JPN', '88,900.00'],
+    ['16:58:37', 'FRA-ZEU-1409', '4532 89XX XXXX 8806', '00', 'DEU', '96,200.00'],
+    ['17:12:04', 'TOR-DND-9913', '4532 89XX XXXX 0275', '00', 'CAN', '1,08,500.00'],
+    ['17:24:51', 'LON-OXF-7726', '4532 89XX XXXX 5534', '00', 'GBR', '98,600.00'],
+    ['17:28:00', 'LON-OXF-7726', '4532 89XX XXXX 5534', '91', 'GBR', '0.00'],
   ];
 
-  ctx.font = `500 ${Math.round(22 * s)}px "IBM Plex Mono", monospace`;
+  ctx.font = `400 ${Math.round(22 * s)}px ${MONO}`;
   rows.forEach((row, idx) => {
     const ry = (468 + idx * 78) * s;
     if (idx % 2 === 1) {
       ctx.fillStyle = 'rgba(20, 22, 26, 0.055)';
-      ctx.fillRect(110 * s, ry - 32 * s, W - 220 * s, 46 * s);
+      ctx.fillRect(L, ry - 32 * s, R - L, 46 * s);
     }
 
-    ctx.fillStyle = idx === rows.length - 1 ? '#8c1c14' : '#1b1d22';
-    ctx.fillText(row[0], colX.time, ry);
-    ctx.fillText(row[1], colX.term, ry);
+    // RRN: YDDD (8 = 2018, 223 = 11 Aug) + hour + deterministic 6-digit sequence
+    const seq = String((104729 + idx * 7919) % 1000000).padStart(6, '0');
+    const rrn = `8223${row[0].slice(0, 2)}${seq}`;
 
-    // Authentic black censor redaction bar over customer account number
-    ctx.fillStyle = '#141518';
-    ctx.fillRect(colX.acct, ry - 22 * s, (row[5] ? 275 : 230) * s, 26 * s);
-
-    ctx.fillStyle = idx === rows.length - 1 ? '#8c1c14' : '#23262c';
-    ctx.fillText(row[2], colX.resp, ry);
-    ctx.fillText(row[3], colX.ctry, ry);
-    ctx.fillText(row[4], colX.amt, ry);
+    ctx.fillStyle = '#1b1d22';
+    ctx.textAlign = 'left';
+    fitText(ctx, `11/08/18 ${row[0]}`, colX.time, ry, colW.time);
+    fitText(ctx, row[1], colX.term, ry, colW.term);
+    fitText(ctx, row[2], colX.card, ry, colW.card);
+    fitText(ctx, rrn, colX.rrn, ry, colW.rrn);
+    fitText(ctx, row[3], colX.resp, ry, colW.resp);
+    fitText(ctx, row[4], colX.ctry, ry, colW.ctry);
+    ctx.textAlign = 'right';
+    fitText(ctx, row[5], colX.amt, ry, colW.amt);
+    ctx.textAlign = 'left';
 
     ctx.fillStyle = 'rgba(24, 26, 30, 0.16)';
-    ctx.fillRect(110 * s, ry + 16 * s, W - 220 * s, 1.5 * s);
+    ctx.fillRect(L, ry + 16 * s, R - L, 1.5 * s);
   });
 
-  // Summary reconciliation footer
+  // Reconciliation summary (publicly reported figures); total is summed from the lines
+  const summary: Array<{ label: string; cr: number; txns: string }> = [
+    { label: 'Visa international (28 countries)', cr: 78.0, txns: 'approx. 12,000 txns' },
+    { label: 'RuPay domestic', cr: 2.5, txns: '2,849 txns' },
+    { label: 'SWIFT MT103 to Hang Seng Bank, Hong Kong, 13/08/2018', cr: 13.92, txns: '3 txns' },
+  ];
+  const totalCr = summary.reduce((acc, line) => acc + line.cr, 0);
+  const amtRight = 1500 * s;
+
   const footY = 2280 * s;
   ctx.fillStyle = '#14161a';
-  ctx.fillRect(110 * s, footY - 40 * s, W - 220 * s, 3 * s);
-  ctx.font = `700 ${Math.round(26 * s)}px "IBM Plex Mono", monospace`;
-  ctx.fillText('ATM PROXY EXTRACTION (28 COUNTRIES):  ₹ 80.50 CR  (14,849 TXNS)', 110 * s, footY + 18 * s);
-  ctx.fillText('SWIFT MT103 WIRE TO HONG KONG (AUG 13): ₹ 13.92 CR  (3 TRANSFERS)', 110 * s, footY + 66 * s);
-  ctx.fillText('TOTAL VERIFIED EXPOSURE:                ₹ 94.42 CR', 110 * s, footY + 124 * s);
+  ctx.fillRect(L, footY - 40 * s, R - L, 3 * s);
+  ctx.font = `700 ${Math.round(22 * s)}px ${MONO}`;
+  fitText(ctx, 'Summary', L, footY, 600 * s);
 
-  // Slightly rotated matte Stamp Vermilion ink stamp ("ANOMALY FLAGGED // ₹94.42 CR")
+  ctx.font = `400 ${Math.round(22 * s)}px ${MONO}`;
+  summary.forEach((line, i) => {
+    const y = footY + (44 + i * 44) * s;
+    ctx.textAlign = 'left';
+    fitText(ctx, line.label, L, y, amtRight - L - 220 * s);
+    ctx.textAlign = 'right';
+    fitText(ctx, `₹ ${line.cr.toFixed(2)} cr`, amtRight, y, 200 * s);
+    fitText(ctx, line.txns, colX.amt, y, colX.amt - amtRight - 60 * s);
+  });
+
+  const totalY = footY + (44 + summary.length * 44 + 30) * s;
+  ctx.fillRect(L, totalY - 34 * s, amtRight - L, 2 * s);
+  ctx.font = `700 ${Math.round(22 * s)}px ${MONO}`;
+  ctx.textAlign = 'left';
+  fitText(ctx, 'Total', L, totalY, 400 * s);
+  ctx.textAlign = 'right';
+  fitText(ctx, `₹ ${totalCr.toFixed(2)} cr`, amtRight, totalY, 240 * s);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#2d3036';
+  ctx.font = `400 ${Math.round(20 * s)}px ${MONO}`;
+  fitText(ctx, 'Prepared by: ________________     Checked by: ________________', L, 2720 * s, 1000 * s);
+
+  // Slightly rotated red office rubber stamp
   ctx.save();
-  ctx.translate(1480 * s, 2495 * s);
+  ctx.translate(1560 * s, 2610 * s);
   ctx.rotate(-0.085);
+  ctx.font = `700 ${Math.round(44 * s)}px ${SERIF}`;
+  const stampText = 'CONFIDENTIAL';
+  const stampW = ctx.measureText(stampText).width + 70 * s;
   ctx.strokeStyle = 'rgba(182, 34, 24, 0.84)';
-  ctx.lineWidth = 8 * s;
-  ctx.strokeRect(-395 * s, -68 * s, 790 * s, 136 * s);
-  ctx.lineWidth = 2.5 * s;
-  ctx.strokeRect(-382 * s, -55 * s, 764 * s, 110 * s);
+  ctx.lineWidth = 6 * s;
+  ctx.strokeRect(-stampW / 2, -44 * s, stampW, 88 * s);
   ctx.fillStyle = 'rgba(182, 34, 24, 0.86)';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${Math.round(38 * s)}px "IBM Plex Mono", monospace`;
-  ctx.fillText('ANOMALY FLAGGED // ₹94.42 CR', 0, 2 * s);
+  ctx.fillText(stampText, 0, 2 * s);
   ctx.restore();
 
   return {
@@ -619,10 +717,10 @@ function createIsoClonedCardTextures(aniso: number): {
   ctx.fillStyle = '#c9261c';
   ctx.fillRect(0, H - 30, W, 30);
 
-  // Subtle dark-metallic debossed header
+  // Printed issuer name, as on the face of a Cosmos Bank debit card
   ctx.fillStyle = 'rgba(176, 182, 192, 0.56)';
-  ctx.font = '600 22px "IBM Plex Mono", monospace';
-  ctx.fillText('COSMOS CO-OP · TRACK-2 CLONE', 78, 88);
+  ctx.font = '700 30px "Times New Roman", Times, serif';
+  fitText(ctx, 'The Cosmos Co-operative Bank Ltd.', 78, 92, W - 156);
 
   // Recessed brushed-gold EMV chip with crisp etched contact lines
   const cx = 102;
@@ -658,23 +756,31 @@ function createIsoClonedCardTextures(aniso: number): {
   bCtx.fillStyle = '#686868';
   bCtx.fillRect(cx, cy, cw, ch);
 
-  // Raised embossed 16-digit PAN on both color & bump maps
-  const pan = '4532   8910   4120   4819';
+  // Raised embossed masked PAN on both color & bump maps
+  const pan = '4532  89XX  XXXX  4819';
+  const EMBOSS = '"OCR A Extended", "OCR A Std", "Courier New", monospace';
   ctx.fillStyle = '#9aa2af';
-  ctx.font = '600 44px "IBM Plex Mono", monospace';
-  ctx.fillText(pan, 78, 434);
+  ctx.font = `400 46px ${EMBOSS}`;
+  fitText(ctx, pan, 78, 434, W - 156);
 
   bCtx.fillStyle = '#e8e8e8';
-  bCtx.font = '600 44px "IBM Plex Mono", monospace';
-  bCtx.fillText(pan, 78, 434);
+  bCtx.font = `400 46px ${EMBOSS}`;
+  fitText(bCtx, pan, 78, 434, W - 156);
 
   ctx.fillStyle = 'rgba(155, 162, 174, 0.62)';
-  ctx.font = '500 20px "IBM Plex Mono", monospace';
-  ctx.fillText('VALID THRU 08/21   ·   EMV BYPASS DUMP #04', 78, 504);
+  ctx.font = `400 22px ${EMBOSS}`;
+  ctx.fillText('VALID THRU 08/21', 78, 504);
 
   bCtx.fillStyle = '#c0c0c0';
-  bCtx.font = '500 20px "IBM Plex Mono", monospace';
-  bCtx.fillText('VALID THRU 08/21   ·   EMV BYPASS DUMP #04', 78, 504);
+  bCtx.font = `400 22px ${EMBOSS}`;
+  bCtx.fillText('VALID THRU 08/21', 78, 504);
+
+  // Printed network mark, bottom right above the edge stripe
+  ctx.fillStyle = 'rgba(196, 202, 212, 0.7)';
+  ctx.textAlign = 'right';
+  ctx.font = 'italic 900 64px Arial, Helvetica, sans-serif';
+  ctx.fillText('VISA', W - 70, H - 64);
+  ctx.textAlign = 'left';
 
   return {
     map: finalizeCanvasTexture(colC, true, aniso),

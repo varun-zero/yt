@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { deterministicHash, type Sc03FrameState } from './timeline';
+import { deterministicHash, evaluateSc03State, frameToSec, type Sc03FrameState } from './timeline';
 
 export interface Sc03Textures {
   kvmScreen: THREE.CanvasTexture;
@@ -42,11 +42,226 @@ function finalizeTex(
   return tex;
 }
 
+const MONO_FAMILY = '"Courier New", Consolas, "Lucida Console", monospace';
+const LABEL_FAMILY = 'Arial, "Helvetica Neue", Helvetica, sans-serif';
+
 /**
- * Crisp 1024x768 AIX 7.1 Banking Payment Switch Diagnostic Console (KVM 1U LCD)
- * Dark monochrome substrate (#0B0E12), bone-grey monospace (#C8C4B8),
- * muted green (#2E8B57) healthy sync, single Stamp Vermilion (#E82418) intercept beat.
- * ZERO hacker skulls, ZERO Matrix rain — pure realistic enterprise ISO-8583 stdout.
+ * Sets ctx.font to the largest size <= basePx at which `text` fits inside maxWidth.
+ * Returns the pixel size that was applied.
+ */
+function fitFont(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  basePx: number,
+  family: string,
+  weight = '',
+  minPx = 8,
+): number {
+  let px = basePx;
+  for (;;) {
+    ctx.font = `${weight ? `${weight} ` : ''}${px}px ${family}`;
+    if (px <= minPx || ctx.measureText(text).width <= maxWidth) return px;
+    px -= 0.5;
+  }
+}
+
+/** Printed label tape (Brady / P-touch stock) stuck onto a surface, with a faint drop shadow. */
+function drawLabelStock(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  stock: string,
+): void {
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(x + 2, y + 3, w, h);
+  ctx.fillStyle = stock;
+  ctx.fillRect(x, y, w, h);
+  const sheen = ctx.createLinearGradient(0, y, 0, y + h);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.10)');
+  sheen.addColorStop(1, 'rgba(0,0,0,0.07)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(x, y, w, h);
+}
+
+// ---------------------------------------------------------------------------
+// CBSW01 transaction log (deterministic, built once from the scene timeline)
+// ---------------------------------------------------------------------------
+
+type SwitchLogKind = 'cmd' | 'req' | 'ok' | 'decl' | 'err' | 'stat';
+
+interface SwitchLogLine {
+  /** Scene frame at which the line is written to the console */
+  frame: number;
+  text: string;
+  kind: SwitchLogKind;
+}
+
+/** Same clock origin as timeline formatIstClock(): Sat 11 Aug 2018, 15:14:02 IST at frame 1 */
+const LOG_CLOCK_BASE_SEC = 15 * 3600 + 14 * 60 + 2;
+const CBS_HOST_IP = '10.21.4.17';
+const CBS_CONNECT_FAIL = `cbs_link: connect to ${CBS_HOST_IP}:7004 failed: Connection timed out (errno 78)`;
+const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
+/** DE4 amounts in paise (INR, DE49 = 356) */
+const INR_AMOUNTS = ['000000200000', '000000500000', '000001000000', '000000150000', '000000040000'] as const;
+/** Foreign ATM withdrawals routed back over Visa: [DE49 currency, DE4 amount] */
+const FOREIGN_AMOUNTS: ReadonlyArray<readonly [string, string]> = [
+  ['344', '000000400000'],
+  ['840', '000000050000'],
+  ['978', '000000040000'],
+  ['784', '000000200000'],
+  ['826', '000000030000'],
+  ['124', '000000060000'],
+  ['344', '000000300000'],
+];
+
+function frameClockMs(frame: number): number {
+  return (LOG_CLOCK_BASE_SEC + frameToSec(frame)) * 1000;
+}
+
+function formatLogClock(ms: number): string {
+  const total = Math.floor(ms);
+  const msPart = String(total % 1000).padStart(3, '0');
+  const sec = Math.floor(total / 1000);
+  const hh = String(Math.floor(sec / 3600) % 24).padStart(2, '0');
+  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const ss = String(sec % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}.${msPart}`;
+}
+
+function hashDigits(seed: number, n: number): string {
+  let s = '';
+  for (let i = 0; i < n; i++) s += String(Math.floor(deterministicHash(seed + i * 13.7) * 10) % 10);
+  return s;
+}
+
+function hashAlnum(seed: number, n: number): string {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    s += ALNUM[Math.floor(deterministicHash(seed + i * 17.3) * ALNUM.length) % ALNUM.length];
+  }
+  return s;
+}
+
+function hashPick<T>(arr: ReadonlyArray<T>, seed: number): T {
+  return arr[Math.floor(deterministicHash(seed) * arr.length) % arr.length];
+}
+
+function buildSwitchLog(): SwitchLogLine[] {
+  const lines: SwitchLogLine[] = [];
+  const push = (frame: number, text: string, kind: SwitchLogKind) => lines.push({ frame, text, kind });
+  let stan = 4806;
+  let txnId = 0;
+
+  /** One ISO 8583 exchange: 0200 request line + 0210 response line. */
+  const txn = (frame: number, startMs: number, mode: 'cbs' | 'cashout') => {
+    const s = 9001 + txnId * 7.31;
+    txnId++;
+    stan++;
+    const stanStr = String(stan).padStart(6, '0');
+    const ts = formatLogClock(startMs);
+    // RRN = Y + DDD (day 223 = 11 Aug) + HH + STAN
+    const rrn = `8223${ts.slice(0, 2)}${stanStr}`;
+    let pan: string;
+    let tid: string;
+    let amt: string;
+    let cur: string;
+    if (mode === 'cashout') {
+      pan = `4532********${hashDigits(s + 1, 4)}`;
+      tid = hashAlnum(s + 2, 8);
+      [cur, amt] = hashPick(FOREIGN_AMOUNTS, s + 3);
+    } else {
+      pan = `${hashPick(['4532', '6522', '4591', '6070'], s + 1)}********${hashDigits(s + 4, 4)}`;
+      tid = `S1${hashPick(['CN', 'BW', 'PN', 'KT'], s + 2)}${hashDigits(s + 5, 4)}`;
+      cur = '356';
+      amt = hashPick(INR_AMOUNTS, s + 3);
+    }
+    push(frame, `${ts} 0200 STAN ${stanStr} RRN ${rrn} TID ${tid} PAN ${pan} AMT ${amt} ${cur}`, 'req');
+
+    let rc = '00';
+    let rt: number;
+    if (mode === 'cbs') {
+      // Real round trip to CBSDB01; the core actually checks PIN, balance and limits.
+      rt = 18 + Math.floor(deterministicHash(s + 6) * 41);
+      const r = deterministicHash(s + 7);
+      rc = r > 0.9 ? '55' : r > 0.8 ? '51' : r > 0.74 ? '61' : '00';
+    } else {
+      // No host round trip: answered in single-digit milliseconds.
+      rt = 2 + Math.floor(deterministicHash(s + 6) * 3);
+    }
+    const auth = rc === '00' ? hashAlnum(s + 8, 6) : '------';
+    push(
+      frame,
+      `${formatLogClock(startMs + rt)} 0210 STAN ${stanStr} RC ${rc} AUTH ${auth} RT ${rt}ms`,
+      rc === '00' ? 'ok' : 'decl',
+    );
+  };
+
+  const stat = (frame: number) => {
+    const st = evaluateSc03State(frame);
+    push(
+      frame,
+      `${formatLogClock(frameClockMs(frame))} STAT tps ${st.approvalsPerSec} cbs_rx ${st.cbsPktPerSec.toFixed(1)}/s ` +
+        `link CBSDB01 ${st.cbsAlive ? 'UP' : 'DOWN'}`,
+      'stat',
+    );
+  };
+
+  const err = (frame: number, ms: number, text: string) => push(frame, `${formatLogClock(ms)} ${text}`, 'err');
+
+  // f001: operator's tail -f prints the last lines of the day's log, then follows it.
+  push(1, 'cbsw01:/switch/prod> tail -f log/txn_20180811.log', 'cmd');
+  const t0 = frameClockMs(1);
+  for (let i = 0; i < 5; i++) txn(1, t0 - 3200 + i * 610, 'cbs');
+
+  // f014..095 normal: one exchange per KVM tick (every 14 frames), CBS answering with real codes
+  for (let tick = 1; tick <= 6; tick++) {
+    const f = tick * 14;
+    if (tick === 3 || tick === 6) stat(f);
+    txn(f, frameClockMs(f) + 30 + deterministicHash(tick * 3.3) * 160, 'cbs');
+  }
+
+  // f096..111 hook is live but silent: log still looks normal
+  txn(96, frameClockMs(96) + 40, 'cbs');
+  txn(106, frameClockMs(106) + 25, 'cbs');
+
+  // f112 CBS uplink dies; the switch keeps returning 0210 RC 00
+  err(112, frameClockMs(112) + 12, CBS_CONNECT_FAIL);
+  err(112, frameClockMs(112) + 14, 'CBS host CBSDB01 not responding - retry 1/3');
+  stat(116);
+  txn(116, frameClockMs(116) + 60, 'cashout');
+  txn(126, frameClockMs(126) + 20, 'cashout');
+  err(126, frameClockMs(126) + 180, CBS_CONNECT_FAIL);
+  err(126, frameClockMs(126) + 182, 'CBS host CBSDB01 not responding - retry 2/3');
+  txn(136, frameClockMs(136) + 35, 'cashout');
+  txn(136, frameClockMs(136) + 190, 'cashout');
+  err(146, frameClockMs(146) + 10, CBS_CONNECT_FAIL);
+  err(146, frameClockMs(146) + 12, 'CBS host CBSDB01 not responding - retry 3/3');
+  err(146, frameClockMs(146) + 13, 'cbs_link: CBSDB01 state DOWN');
+  txn(146, frameClockMs(146) + 90, 'cashout');
+
+  // f156..288 cash-out: three exchanges per KVM tick (every 4 frames), all RC 00
+  for (let tick = 0; tick <= 33; tick++) {
+    const f = 156 + tick * 4;
+    const base = frameClockMs(f);
+    if (tick % 8 === 0) stat(f);
+    for (let j = 0; j < 3; j++) txn(f, base + 6 + j * 48 + deterministicHash(tick * 5.1 + j) * 30, 'cashout');
+    if (tick % 8 === 5) {
+      err(f, base + 160, CBS_CONNECT_FAIL);
+      err(f, base + 161, 'CBS host CBSDB01 not responding - retry 3/3');
+    }
+  }
+
+  return lines;
+}
+
+/**
+ * 1024x768 KVM drawer LCD showing the CBSW01 (IBM AIX 7.1) console: an operator's
+ * `tail -f` of the switch transaction log. Plain monospace on black, no effects.
+ * The story is carried only by real fields: MTI 0200/0210, RC, RT and the
+ * cbs_link errors that appear while 0210 RC 00 keeps scrolling.
  */
 function createKvmScreenController(maxAniso: number): {
   texture: THREE.CanvasTexture;
@@ -58,6 +273,27 @@ function createKvmScreenController(maxAniso: number): {
   const ctx = canvas.getContext('2d')!;
   const texture = finalizeTex(canvas, true, maxAniso);
 
+  const log = buildSwitchLog();
+  const textX = 26;
+  const textMaxW = 1024 - textX * 2;
+  let longest = log[0].text;
+  for (const l of log) if (l.text.length > longest.length) longest = l.text;
+  const fontPx = fitFont(ctx, longest, textMaxW, 17, MONO_FAMILY);
+  const font = `${fontPx}px ${MONO_FAMILY}`;
+  const lineH = Math.round(fontPx * 1.32);
+  const textTop = 30 + lineH;
+  const textBottom = 708;
+  const rows = Math.floor((textBottom - textTop) / lineH) + 1;
+
+  const colors: Record<SwitchLogKind, string> = {
+    cmd: '#d4d0c5',
+    req: '#8e949c',
+    ok: '#3fae6e',
+    decl: '#c8c4b8',
+    err: '#e2ddd0',
+    stat: '#6f7989',
+  };
+
   let lastKey = '';
 
   const draw = (state: Sc03FrameState) => {
@@ -66,172 +302,44 @@ function createKvmScreenController(maxAniso: number): {
     if (key === lastKey) return;
     lastKey = key;
 
-    // Deep dark monochrome LCD substrate (zero washed-out grey)
     ctx.fillStyle = '#090c10';
     ctx.fillRect(0, 0, 1024, 768);
 
-    // Subtle LCD matte border recess
+    // LCD panel recess
     ctx.strokeStyle = '#1b222c';
     ctx.lineWidth = 4;
     ctx.strokeRect(10, 10, 1004, 748);
 
-    // Top enterprise AIX status bar
-    ctx.fillStyle = '#121821';
-    ctx.fillRect(14, 14, 996, 68);
-    ctx.fillStyle = severed ? '#e82418' : '#2e8b57';
-    ctx.fillRect(14, 80, 996, 3);
+    let end = 0;
+    while (end < log.length && log[end].frame <= state.frameFloat + 1e-6) end++;
+    // Last row is reserved for the cursor that tail -f leaves on the next line.
+    const start = Math.max(0, end - (rows - 1));
 
-    ctx.font = 'bold 26px "Courier New", Consolas, monospace';
-    ctx.fillStyle = '#d4d0c5';
-    ctx.fillText('AIX 7.1 // ATM_SW_PROD  [HOST: CB-AIX-SW01]', 34, 56);
-
-    ctx.font = 'bold 22px "Courier New", Consolas, monospace';
-    ctx.fillStyle = severed ? '#e82418' : '#35a667';
-    ctx.textAlign = 'right';
-    ctx.fillText(
-      severed ? 'CBS_LINK: DOWN' : 'CBS_LINK: UP',
-      988,
-      56,
-    );
+    ctx.font = font;
     ctx.textAlign = 'left';
-
-    // Telemetry sub-header strip
-    ctx.fillStyle = '#0d1218';
-    ctx.fillRect(14, 86, 996, 52);
-    ctx.font = '20px "Courier New", Consolas, monospace';
-    ctx.fillStyle = '#8b95a5';
-    ctx.fillText(`IST ${state.istTime.replace(' IST', '')}`, 34, 120);
-    ctx.fillText(`SFP-24 CBS: ${state.cbsPktPerSec.toFixed(2)} PKT/S`, 270, 120);
-    ctx.fillStyle = state.kvmPhase === 'flood' ? '#e82418' : '#a8b2bf';
-    ctx.fillText(`OUTBOUND: ${String(state.approvalsPerSec).padStart(3, '0')} TX/S`, 680, 120);
-
-    // Horizontal hairline separator
-    ctx.fillStyle = '#1d2633';
-    ctx.fillRect(28, 148, 968, 2);
-
-    // Primary stdout body
-    let y = 194;
-    const lineH = 38;
-
-    const normalLines = [
-      { t: 'ISO-8583 MTI 0200 -> ROUTE: CBS_LEDGER [SFP-24]', c: '#c8c4b8' },
-      { t: 'CBS_CHECK [PIN / BAL / LIMIT] -> RESP: 00 [OK]', c: '#35a667' },
-      { t: 'ISO-8583 MTI 0200 -> PAN 4591****8812 | ACQ: NPCI', c: '#a4abb6' },
-      { t: 'CBS_CHECK [PIN / BAL / LIMIT] -> RESP: 00 [OK]', c: '#35a667' },
-      { t: 'ISO-8583 MTI 0200 -> ROUTE: CBS_LEDGER [SFP-24]', c: '#c8c4b8' },
-      { t: 'CBS_CHECK [DAILY_CAP: 25000 INR] -> RESP: 00', c: '#35a667' },
-      { t: 'ISO-8583 MTI 0200 -> PAN 5126****3304 | ACQ: VISA', c: '#a4abb6' },
-      { t: 'CBS_CHECK [PIN / BAL / LIMIT] -> RESP: 00 [OK]', c: '#35a667' },
-    ];
-
-    if (state.kvmPhase === 'normal') {
-      ctx.font = '24px "Courier New", Consolas, monospace';
-      for (let i = 0; i < 12; i++) {
-        const idx = (i + state.kvmScrollTick) % normalLines.length;
-        const entry = normalLines[idx];
-        const seq = String(40120 + state.kvmScrollTick * 3 + i).padStart(6, '0');
-        ctx.fillStyle = '#5c6675';
-        ctx.fillText(`[${seq}]`, 34, y);
-        ctx.fillStyle = entry.c;
-        ctx.fillText(entry.t, 162, y);
-        y += lineH;
-      }
-    } else if (state.kvmPhase === 'hijack') {
-      // Preceding 3 normal lines
-      ctx.font = '23px "Courier New", Consolas, monospace';
-      for (let i = 0; i < 3; i++) {
-        const entry = normalLines[i];
-        ctx.fillStyle = '#525b68';
-        ctx.fillText(`[4014${i}]`, 34, y);
-        ctx.fillStyle = '#8b9099';
-        ctx.fillText(entry.t, 156, y);
-        y += 36;
-      }
-
-      y += 14;
-      // Sharp Stamp Vermilion (#E82418) process-injection interrupt box
-      ctx.fillStyle = 'rgba(232, 36, 24, 0.14)';
-      ctx.fillRect(28, y - 34, 968, 174);
-      ctx.strokeStyle = '#e82418';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(28, y - 34, 968, 174);
-
-      ctx.font = 'bold 28px "Courier New", Consolas, monospace';
-      ctx.fillStyle = '#ff3b30';
-      ctx.fillText('[WARN] PROXY_SW_01 // FASTCash HOOK ACTIVE', 48, y + 6);
-
-      ctx.font = 'bold 26px "Courier New", Consolas, monospace';
-      ctx.fillStyle = '#ece6da';
-      ctx.fillText('FUNC: GenerateResponse* [ISO-8583]', 48, y + 54);
-
-      ctx.font = 'bold 26px "Courier New", Consolas, monospace';
-      ctx.fillStyle = severed ? '#ff3b30' : '#d6993a';
-      ctx.fillText(
-        severed
-          ? 'CBS_UPLINK: SEVERED (0.00 PKT/S)'
-          : 'CBS_UPLINK: DETACHING ROUTE [SFP-24]...',
-        48,
-        y + 102,
-      );
-
-      y += 186;
-      ctx.font = '23px "Courier New", Consolas, monospace';
-      ctx.fillStyle = '#c8c4b8';
-      ctx.fillText('> HOOKED LIB: /opt/switch/lib/iso8583_core.so', 34, y);
-      y += 38;
-      ctx.fillStyle = severed ? '#e82418' : '#b89f68';
-      ctx.fillText(
-        severed
-          ? '> ROUTE TABLE: 0200 -> LOCAL_STUB [DE39=00 FORCED]'
-          : '> SUSPENDING CBS_LEDGER FORWARDING QUEUE...',
-        34,
-        y,
-      );
-      y += 38;
-      ctx.fillStyle = '#8b95a5';
-      ctx.fillText('> STANDBY VALIDATION: BYPASSED // PID 11842', 34, y);
-    } else {
-      // FLOOD BEAT (f156..288): Compact crimson hook header + rapid scrolling DE39: 00 [APPROVED] stdout
-      ctx.fillStyle = 'rgba(232, 36, 24, 0.16)';
-      ctx.fillRect(28, 162, 968, 114);
-      ctx.strokeStyle = '#e82418';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(28, 162, 968, 114);
-
-      ctx.font = 'bold 25px "Courier New", Consolas, monospace';
-      ctx.fillStyle = '#ff3b30';
-      ctx.fillText('[WARN] PROXY_SW_01 // FASTCash HOOK ACTIVE', 46, 198);
-      ctx.font = 'bold 23px "Courier New", Consolas, monospace';
-      ctx.fillStyle = '#ece6da';
-      ctx.fillText('FUNC: GenerateResponse*  |  CBS_UPLINK: SEVERED (0.00 PKT/S)', 46, 242);
-
-      y = 314;
-      ctx.font = 'bold 23px "Courier New", Consolas, monospace';
-      const nodes = ['VISA-HK', 'VISA-CA', 'NPCI-IN', 'VISA-UK', 'VISA-AE', 'NPCI-PN'];
-      for (let i = 0; i < 10; i++) {
-        const rowId = state.kvmScrollTick + i;
-        const rrn = String(82231500 + rowId * 7).slice(-6);
-        const node = nodes[rowId % nodes.length];
-        const isLatest = i >= 8;
-
-        ctx.fillStyle = isLatest ? '#ece6da' : '#b4b9c2';
-        ctx.fillText(`MTI 0210 | DE39: `, 34, y);
-        ctx.fillStyle = '#ff3b30';
-        ctx.fillText(`00 [APPROVED]`, 262, y);
-        ctx.fillStyle = isLatest ? '#d8d3c8' : '#8b95a5';
-        ctx.fillText(` | CBS: BYPASSED`, 458, y);
-        ctx.fillStyle = '#6c7687';
-        ctx.fillText(`[${node} #${rrn}]`, 714, y);
-        y += 39;
-      }
+    let y = textTop;
+    for (let i = start; i < end; i++) {
+      const line = log[i];
+      ctx.fillStyle = colors[line.kind];
+      ctx.fillText(line.text, textX, y);
+      y += lineH;
     }
 
-    // Bottom status footer
-    ctx.fillStyle = '#11161e';
-    ctx.fillRect(14, 712, 996, 42);
-    ctx.font = '18px "Courier New", Consolas, monospace';
-    ctx.fillStyle = '#6f7989';
-    ctx.fillText('KVM PORT 01: SYS-01 AIX SWITCH   |   CONSOLE: /dev/tty0   |   9600-8N1', 34, 739);
+    // Steady block cursor
+    ctx.fillStyle = '#c8c4b8';
+    ctx.fillRect(textX, y - fontPx * 0.8, fontPx * 0.6, fontPx * 0.95);
+
+    // KVM switch OSD port tag (bottom-left, as shown after selecting a channel)
+    ctx.font = `bold 15px ${MONO_FAMILY}`;
+    const osd = '01  CBSW01';
+    const osdW = ctx.measureText(osd).width + 20;
+    ctx.fillStyle = '#1e2b3b';
+    ctx.fillRect(20, 722, osdW, 26);
+    ctx.strokeStyle = '#5d6f86';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(20.5, 722.5, osdW - 1, 25);
+    ctx.fillStyle = '#d8dee6';
+    ctx.fillText(osd, 30, 740);
 
     texture.needsUpdate = true;
   };
@@ -239,7 +347,7 @@ function createKvmScreenController(maxAniso: number): {
   return { texture, update: draw };
 }
 
-/** Riveted brushed-brass / dark-anodized enterprise rack asset tag plate */
+/** Printed asset label (white P-touch stock, black text, barcode) stuck on the rack door */
 function createAssetTagTexture(
   code: string,
   subtitle: string,
@@ -251,57 +359,52 @@ function createAssetTagTexture(
   canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
 
-  // Dark anodized aluminum plate with fine horizontal grain
-  const bg = ctx.createLinearGradient(0, 0, 1024, 160);
-  bg.addColorStop(0, '#1e2228');
-  bg.addColorStop(0.5, '#272c34');
-  bg.addColorStop(1, '#1a1e24');
-  ctx.fillStyle = bg;
+  // Rack door powder-coat behind the label
+  ctx.fillStyle = '#1e2228';
   ctx.fillRect(0, 0, 1024, 160);
 
-  for (let y = 0; y < 160; y += 2) {
-    ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
-    ctx.fillRect(0, y, 1024, 1);
-  }
+  drawLabelStock(ctx, 12, 12, 1000, 136, '#f3f1ea');
 
-  // Machined brass/steel border bevel
-  ctx.strokeStyle = '#8b7a52';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 1008, 144);
-
-  // Accent index stripe on left
+  // Colour-coded environment tab printed on the label's left edge
   ctx.fillStyle = accentHex;
-  ctx.fillRect(24, 24, 14, 112);
+  ctx.fillRect(12, 12, 12, 136);
 
-  // Corner steel rivets
-  const rivets = [
-    [38, 32],
-    [986, 32],
-    [38, 128],
-    [986, 128],
-  ];
-  for (const [rx, ry] of rivets) {
-    ctx.beginPath();
-    ctx.arc(rx, ry, 9, 0, Math.PI * 2);
-    ctx.fillStyle = '#585f6b';
-    ctx.fill();
-    ctx.strokeStyle = '#111418';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  let seed = 0;
+  for (let i = 0; i < code.length; i++) seed += code.charCodeAt(i) * (i + 1);
+
+  // Barcode (Code 128 look) with asset number beneath
+  const bcX = 780;
+  const bcW = 206;
+  let bx = bcX;
+  let bi = 0;
+  ctx.fillStyle = '#111111';
+  while (bx < bcX + bcW - 6) {
+    const barW = 2 + Math.floor(deterministicHash(seed + bi * 1.37) * 4);
+    const gapW = 2 + Math.floor(deterministicHash(seed + bi * 2.11 + 50) * 3);
+    ctx.fillRect(bx, 28, barW, 76);
+    bx += barW + gapW;
+    bi++;
   }
+  const assetNo = `IT-${hashDigits(seed, 6)}`;
+  ctx.font = `16px ${MONO_FAMILY}`;
+  ctx.fillStyle = '#111111';
+  ctx.textAlign = 'center';
+  ctx.fillText(assetNo, bcX + bcW / 2, 128);
+  ctx.textAlign = 'left';
 
-  ctx.font = 'bold 42px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#e2dccd';
-  ctx.fillText(code, 68, 76);
+  const textMaxW = bcX - 48 - 30;
+  fitFont(ctx, code, textMaxW, 48, LABEL_FAMILY, 'bold');
+  ctx.fillStyle = '#111111';
+  ctx.fillText(code, 48, 72);
 
-  ctx.font = 'bold 28px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillStyle = '#a89d84';
-  ctx.fillText(subtitle, 68, 124);
+  fitFont(ctx, subtitle, textMaxW, 30, LABEL_FAMILY);
+  ctx.fillStyle = '#1c1c1c';
+  ctx.fillText(subtitle, 48, 120);
 
   return finalizeTex(canvas, true, maxAniso);
 }
 
-/** Engraved metal port strip directly beneath Rack A's 24-port switch */
+/** Port strip beneath Rack A's 24-port switch: silkscreened numbers + printed labels */
 function createPortStripTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -315,42 +418,35 @@ function createPortStripTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(4, 4, 1016, 120);
 
-  // Left zone: Ports 01-20 (EXT NETWORK // VISA · NPCI)
-  ctx.fillStyle = '#252b34';
-  ctx.fillRect(16, 16, 730, 96);
-  ctx.strokeStyle = '#6c7585';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(16, 16, 730, 96);
+  // Patch-panel label tape
+  const ppText = 'PP-A03-1  01–24';
+  fitFont(ctx, ppText, 400, 24, LABEL_FAMILY, 'bold');
+  const ppW = ctx.measureText(ppText).width + 28;
+  drawLabelStock(ctx, 30, 22, ppW, 40, '#f3f1ea');
+  ctx.fillStyle = '#111111';
+  ctx.fillText(ppText, 44, 51);
 
-  ctx.font = 'bold 24px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#c8c4b8';
-  ctx.fillText('PORTS 01–20  //  EXT NETWORK : VISA · NPCI', 36, 58);
-
-  ctx.font = '18px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#8b94a3';
+  // Silkscreened port numbers (white paint on the metal)
+  ctx.font = `16px ${LABEL_FAMILY}`;
+  ctx.fillStyle = '#b9bec6';
   for (let i = 1; i <= 20; i += 2) {
     const x = 38 + ((i - 1) / 20) * 695;
     ctx.fillText(String(i).padStart(2, '0'), x, 96);
   }
 
-  // Right zone: Port SFP-24 (CBS LEDGER UPLINK) with high-contrast amber-yellow industrial label
-  ctx.fillStyle = '#2d2618';
-  ctx.fillRect(764, 16, 244, 96);
-  ctx.strokeStyle = '#d4a62a';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(764, 16, 244, 96);
-
-  ctx.font = 'bold 22px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#f0cb5c';
-  ctx.fillText('SFP-24', 782, 52);
-  ctx.font = 'bold 20px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillStyle = '#e8e2d5';
-  ctx.fillText('CBS LEDGER UPLINK', 782, 92);
+  // Yellow fiber flag label at TE1/0/24
+  drawLabelStock(ctx, 768, 18, 236, 92, '#f2c94c');
+  ctx.fillStyle = '#111111';
+  const fiberTo = 'TE1/0/24 → CBSDB01';
+  fitFont(ctx, fiberTo, 212, 22, LABEL_FAMILY, 'bold');
+  ctx.fillText(fiberTo, 780, 50);
+  fitFont(ctx, 'CBS UPLINK', 212, 36, LABEL_FAMILY, 'bold');
+  ctx.fillText('CBS UPLINK', 780, 96);
 
   return finalizeTex(canvas, true, maxAniso);
 }
 
-/** Rack B recessed CBS Telemetry Strip nameplate */
+/** Rack B (CBSDB01) port-side labels: yellow fiber flag + white host label */
 function createCbsTelemetryTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -363,27 +459,29 @@ function createCbsTelemetryTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(4, 4, 1016, 120);
 
-  // Port IN-01 callout on left side (matching the gap side!)
-  ctx.fillStyle = '#242015';
-  ctx.fillRect(18, 18, 224, 92);
-  ctx.strokeStyle = '#c49828';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(18, 18, 224, 92);
+  // Far-end fiber flag (left, on the gap side facing Rack A)
+  drawLabelStock(ctx, 18, 18, 224, 92, '#f2c94c');
+  ctx.fillStyle = '#111111';
+  fitFont(ctx, 'CBS UPLINK', 200, 34, LABEL_FAMILY, 'bold');
+  ctx.fillText('CBS UPLINK', 30, 58);
+  const fiberFrom = 'P1 ← CBSW01 TE1/0/24';
+  fitFont(ctx, fiberFrom, 200, 20, LABEL_FAMILY, 'bold');
+  ctx.fillText(fiberFrom, 30, 94);
 
-  ctx.font = 'bold 22px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#e5bf52';
-  ctx.fillText('PORT IN-01', 34, 54);
-  ctx.font = '18px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#c8c4b8';
-  ctx.fillText('SW-01 TRUNK', 34, 90);
-
-  ctx.font = 'bold 30px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#d4d0c5';
-  ctx.fillText('CBS LEDGER // AUTH ENGINE', 274, 58);
-
-  ctx.font = '20px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#7e8896';
-  ctx.fillText('PIN · BALANCE · DAILY LIMIT VALIDATOR  [NODE-B]', 274, 98);
+  // Host label
+  const host = 'CBSDB01  CBS CORE (PROD)';
+  const net = `${CBS_HOST_IP}  VLAN 214  PP-A04-1`;
+  const hostPx = fitFont(ctx, host, 700, 36, LABEL_FAMILY, 'bold');
+  const hostW = ctx.measureText(host).width;
+  ctx.font = `${Math.min(24, hostPx * 0.66)}px ${LABEL_FAMILY}`;
+  const netW = ctx.measureText(net).width;
+  drawLabelStock(ctx, 264, 20, Math.max(hostW, netW) + 32, 88, '#f3f1ea');
+  ctx.fillStyle = '#111111';
+  ctx.font = `bold ${hostPx}px ${LABEL_FAMILY}`;
+  ctx.fillText(host, 280, 60);
+  ctx.font = `${Math.min(24, hostPx * 0.66)}px ${LABEL_FAMILY}`;
+  ctx.fillStyle = '#1c1c1c';
+  ctx.fillText(net, 280, 94);
 
   return finalizeTex(canvas, true, maxAniso);
 }
@@ -435,35 +533,43 @@ function createKvmKeyboardTexture(maxAniso: number): THREE.CanvasTexture {
   return finalizeTex(canvas, true, maxAniso);
 }
 
-/** Authentic Indian Bank Server Room FM-200 Clean-Agent Fire Suppression Placard */
+/** FM-200 clean-agent warning sign (ANSI-style yellow CAUTION header, black on white) */
 function createFm200SignTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#d6d1c6';
+  ctx.fillStyle = '#f4f2ec';
   ctx.fillRect(0, 0, 512, 256);
 
-  // Industrial muted crimson header band
-  ctx.fillStyle = '#9c221d';
-  ctx.fillRect(12, 12, 488, 74);
+  ctx.fillStyle = '#f2c200';
+  ctx.fillRect(12, 12, 488, 66);
 
-  ctx.font = 'bold 34px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillStyle = '#efeae0';
   ctx.textAlign = 'center';
-  ctx.fillText('CAUTION · FM-200 ZONE', 256, 61);
+  ctx.fillStyle = '#111111';
+  fitFont(ctx, 'CAUTION', 440, 46, LABEL_FAMILY, 'bold');
+  ctx.fillText('CAUTION', 256, 62);
 
-  ctx.font = 'bold 22px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillStyle = '#1b1f25';
-  ctx.fillText('CLEAN AGENT FIRE SUPPRESSION', 256, 128);
-  ctx.font = '18px "Courier New", Consolas, monospace';
-  ctx.fillStyle = '#363c46';
-  ctx.fillText('VACATE COLD AISLE IMMEDIATELY ON ALARM', 256, 168);
-  ctx.fillText('COSMOS BANK DC-01 · PUNE DATA CENTER', 256, 212);
+  const body: Array<[string, number, number]> = [
+    ['THIS ROOM IS PROTECTED BY AN', 22, 110],
+    ['FM-200 FIRE SUPPRESSION SYSTEM', 24, 140],
+    ['EVACUATE IMMEDIATELY', 24, 182],
+    ['WHEN ALARM SOUNDS', 24, 210],
+  ];
+  for (const [text, px, y] of body) {
+    fitFont(ctx, text, 470, px, LABEL_FAMILY, 'bold');
+    ctx.fillText(text, 256, y);
+  }
 
-  ctx.strokeStyle = '#22262e';
-  ctx.lineWidth = 5;
+  ctx.textAlign = 'right';
+  ctx.font = `11px ${LABEL_FAMILY}`;
+  ctx.fillStyle = '#4a4a4a';
+  ctx.fillText('DC1-PUN', 492, 240);
+  ctx.textAlign = 'left';
+
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 4;
   ctx.strokeRect(6, 6, 500, 244);
 
   return finalizeTex(canvas, true, maxAniso);
@@ -666,14 +772,14 @@ function createRackMeshMaps(maxAniso: number): {
 export function createSc03Textures(maxAniso: number): Sc03Textures {
   const kvm = createKvmScreenController(maxAniso);
   const assetTagRackA = createAssetTagTexture(
-    'SYS-01 // ATM PAYMENT SWITCH',
-    'IBM POWER · AIX 7.1 HOST  |  COSMOS BANK DC-01',
+    'CBSW01  IBM Power S822',
+    'RACK A03  U21–U22  ATM SWITCH PROD',
     '#b89246',
     maxAniso,
   );
   const assetTagRackB = createAssetTagTexture(
-    'SYS-02 // CORE BANKING (CBS)',
-    'LEDGER & AUTH ENGINE  |  PRIMARY NODE-B',
+    'CBSDB01  CBS CORE (PROD)',
+    'RACK A04  U08–U30  10.21.4.17',
     '#4d6e8a',
     maxAniso,
   );

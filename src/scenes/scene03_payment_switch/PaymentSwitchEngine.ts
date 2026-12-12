@@ -14,6 +14,7 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { applyPhotorealPass } from '../shared/photorealPass';
 
 import {
   RACK_ANCHORS,
@@ -232,6 +233,9 @@ export class PaymentSwitchEngine {
     // 2. Enterprise Bank Data Center Cold Aisle + Rack A (AIX) + Rack B (CBS) + Fiber Bridge
     this.rig = buildPaymentSwitchScene(this.textures, this.palette, this.isSoftwareGl);
     this.scene.add(this.rig.group);
+
+    // Photoreal look-dev pass: chamfered hardware edges + deterministic world-space roughness/albedo breakup
+    applyPhotorealPass(this.scene, { maxBevel: 0.0015, roughnessBreakup: 0.22, albedoBreakup: 0.06 });
 
     // =========================================================================
     // 3. NATURAL DATA-CENTER MULTI-TEMPERATURE LIGHTING RIG (decay: 2)
@@ -477,6 +481,7 @@ export class PaymentSwitchEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
+      applyPhotorealPass(this.scene, { maxBevel: 0.0015, roughnessBreakup: 0.22, albedoBreakup: 0.06 });
 
       if (pbr.envMap) {
         this.scene.environment = pbr.envMap;

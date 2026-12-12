@@ -69,6 +69,36 @@ function finalizeTex(
   return tex;
 }
 
+// One ATM ID used on every in-world item (receipt, wall notice).
+const ATM_ID = 'S1CN4419';
+const MONO_FONT = '"IBM Plex Mono", ui-monospace, monospace';
+// NCR/Diebold screens of the era used plain Arial-class sans; Devanagari falls back per glyph to Nirmala UI / Noto.
+const SCREEN_FONT = 'Arial, "Helvetica Neue", "Nirmala UI", "Noto Sans Devanagari", sans-serif';
+const DEVANAGARI_FONT = '"Nirmala UI", "Noto Sans Devanagari", Mangal, system-ui, sans-serif';
+
+/**
+ * fillText that shrinks the font size until the string fits maxWidth.
+ */
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  weight: number,
+  sizePx: number,
+  family: string,
+  minPx = 8,
+): void {
+  let size = sizePx;
+  ctx.font = `${weight} ${size}px ${family}`;
+  while (size > minPx && ctx.measureText(text).width > maxWidth) {
+    size -= 1;
+    ctx.font = `${weight} ${size}px ${family}`;
+  }
+  ctx.fillText(text, x, y);
+}
+
 /**
  * Converts a grayscale height canvas into a crisp linear tangent-space normal map.
  */
@@ -465,11 +495,10 @@ function createScreenGlassSmudgeRoughness(aniso: number): THREE.CanvasTexture {
 }
 
 /**
- * Hero Cloned Debit Card PBR (ISO ID-1 85.6mm x 53.98mm):
- * - Matte obsidian PVC (#111419) with longitudinal roller scrape lines in roughnessMap
- * - Crisp embossed 16-digit relief normal map ("4532  8910  4120  4819")
- * - Recessed brushed-gold EMV chip (#C8A252) with etched contact-pad normal grooves
- * - Sharp Stamp Vermilion (#D92B21) top diagnostic stripe
+ * Hero Cloned Card PBR (ISO ID-1 85.6mm x 53.98mm):
+ * - Blank, unprinted off-white PVC stock (what cash-out mules actually carried), roller scrape lines in roughnessMap
+ * - No issuer print, no embossing: only the last four digits of the cloned PAN written in black marker
+ * - Chip area kept because builder.ts lays a physical gold pad over chipX/chipY
  */
 function createClonedCardPbr(aniso: number): PbrMapSet {
   const W = 1024;
@@ -485,8 +514,8 @@ function createClonedCardPbr(aniso: number): PbrMapSet {
   const rCtx = rghC.getContext('2d')!;
   const hCtx = hgtC.getContext('2d')!;
 
-  // Matte obsidian PVC body (#111419)
-  cCtx.fillStyle = '#111419';
+  // Blank off-white PVC stock (slightly grey so it does not clip under the screen spill)
+  cCtx.fillStyle = '#d9d7d0';
   cCtx.fillRect(0, 0, W, H);
   rCtx.fillStyle = '#626262'; // ~0.38 satin-matte PVC
   rCtx.fillRect(0, 0, W, H);
@@ -506,6 +535,14 @@ function createClonedCardPbr(aniso: number): PbrMapSet {
     rCtx.lineTo(x0 + len, y + (rand() - 0.5) * 2);
     rCtx.stroke();
 
+    // Faint grey roller grime on the white stock
+    cCtx.strokeStyle = 'rgba(120, 116, 108, 0.10)';
+    cCtx.lineWidth = 1;
+    cCtx.beginPath();
+    cCtx.moveTo(x0, y);
+    cCtx.lineTo(x0 + len, y);
+    cCtx.stroke();
+
     hCtx.strokeStyle = rand() > 0.5 ? 'rgba(116,116,116,0.22)' : 'rgba(140,140,140,0.20)';
     hCtx.lineWidth = 1;
     hCtx.beginPath();
@@ -514,24 +551,15 @@ function createClonedCardPbr(aniso: number): PbrMapSet {
     hCtx.stroke();
   }
 
-  // Sharp Stamp Vermilion (#D92B21) top diagnostic stripe
-  cCtx.fillStyle = '#d92b21';
-  cCtx.fillRect(0, 30, W, 42);
-  rCtx.fillStyle = '#4c4c4c';
-  rCtx.fillRect(0, 30, W, 42);
-
-  // Subtle issuer header text
-  cCtx.fillStyle = '#9aa2ae';
-  cCtx.font = '600 22px "IBM Plex Mono", monospace';
-  cCtx.fillText('COSMOS CO-OP BANK · TRACK-2 CLONE', 66, 126);
-
-  // Recessed brushed-gold EMV chip (#C8A252) placed on the protruding half so CAM_02 f16 captures it razor-sharp!
+  // Chip area stays where builder.ts places its physical gold pad.
   // Note: Card slides along -X; UV X=0 is leading (-X) edge inside slot, UV X=1 is trailing (+X) protruding half!
-  // Let's position the chip & prominent digits so they read crisply right in front of the card throat at f16!
   const chipX = 528;
   const chipY = 186;
   const chipW = 152;
   const chipH = 118;
+  // FASTCash mule cards were blank magstripe-only PVC: no EMV chip is drawn.
+  const CLONE_HAS_CHIP = false as boolean;
+  if (CLONE_HAS_CHIP) {
   const chipGrad = cCtx.createLinearGradient(chipX, chipY, chipX + chipW, chipY + chipH);
   chipGrad.addColorStop(0, '#d8b464');
   chipGrad.addColorStop(0.5, '#c8a252');
@@ -561,31 +589,28 @@ function createClonedCardPbr(aniso: number): PbrMapSet {
   hCtx.fillStyle = '#6c6c6c'; // subtly recessed chip pad
   hCtx.fillRect(chipX, chipY, chipW, chipH);
   drawChipGrooves(hCtx, '#303030', 5.0);
+  }
 
-  // Embossed 16-digit card number relief ("4532  8910  4120  4819")
-  const digits = '4532  8910  4120  4819';
-  cCtx.fillStyle = '#d6dae2';
-  cCtx.font = '700 50px "IBM Plex Mono", monospace';
-  cCtx.fillText(digits, 84, 434);
+  // Blank stock carries no print or embossing. The mule's only marking is the last four digits of the
+  // cloned PAN in black permanent marker, written on the protruding half so it reads in the macro shot.
+  cCtx.save();
+  cCtx.translate(760, 470);
+  cCtx.rotate(-0.05);
+  cCtx.textAlign = 'center';
+  cCtx.textBaseline = 'middle';
+  cCtx.fillStyle = '#1c1d21';
+  fitText(cCtx, '4819', 0, 0, 300, 400, 92, '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive');
+  cCtx.restore();
 
-  // Strong raised height relief for crisp embossed normal map highlights
-  hCtx.fillStyle = '#f2f2f2';
-  hCtx.font = '700 50px "IBM Plex Mono", monospace';
-  hCtx.fillText(digits, 84, 434);
-
-  rCtx.fillStyle = '#383838';
-  rCtx.font = '700 50px "IBM Plex Mono", monospace';
-  rCtx.fillText(digits, 84, 434);
-
-  // Validity & proxy metadata
-  cCtx.fillStyle = '#8b93a0';
-  cCtx.font = '500 22px "IBM Plex Mono", monospace';
-  cCtx.fillText('VALID THRU 08/21', 86, 512);
-  cCtx.fillText('PROXY_SW_01 // BATCH #14849', 494, 512);
-
-  // Crisp bottom vermilion hairline accent
-  cCtx.fillStyle = '#d92b21';
-  cCtx.fillRect(0, H - 20, W, 20);
+  // Marker ink is slightly glossier than the satin PVC
+  rCtx.save();
+  rCtx.translate(760, 470);
+  rCtx.rotate(-0.05);
+  rCtx.textAlign = 'center';
+  rCtx.textBaseline = 'middle';
+  rCtx.fillStyle = '#4a4a4a';
+  fitText(rCtx, '4819', 0, 0, 300, 400, 92, '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive');
+  rCtx.restore();
 
   const normC = heightCanvasToNormalCanvas(hgtC, 2.8);
   return {
@@ -642,7 +667,9 @@ function createBrassMarkerE01Texture(aniso: number): THREE.CanvasTexture {
 }
 
 /**
- * Matte thermal paper receipt strip (#C4BCB0) with crisp dot-matrix print
+ * Matte thermal paper receipt strip (#C4BCB0): standard Indian ATM withdrawal slip,
+ * single-colour thermal print, ALL CAPS monospace, fixed columns.
+ * RESP CODE 000 (approved) is the only hint of the fraudulent authorisation.
  */
 function createReceiptTexture(aniso: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -653,51 +680,47 @@ function createReceiptTexture(aniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#c4bcb0';
   ctx.fillRect(0, 0, 512, 640);
 
-  ctx.fillStyle = '#202124';
+  const ink = '#232325';
+  const maxW = 440;
+  ctx.fillStyle = ink;
+  ctx.textBaseline = 'alphabetic';
+
   ctx.textAlign = 'center';
-  ctx.font = '700 30px "IBM Plex Mono", monospace';
-  ctx.fillText('COSMOS CO-OP BANK', 256, 62);
-  ctx.font = '600 22px "IBM Plex Mono", monospace';
-  ctx.fillText('CB-4419 // PUNE ATM', 256, 100);
+  fitText(ctx, 'THE COSMOS CO-OP BANK LTD', 256, 60, maxW, 600, 25, MONO_FONT);
+  fitText(ctx, 'PUNE', 256, 92, maxW, 500, 21, MONO_FONT);
 
-  ctx.strokeStyle = '#4e4b45';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([8, 6]);
-  ctx.beginPath();
-  ctx.moveTo(36, 128);
-  ctx.lineTo(476, 128);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  const rule = (y: number) => {
+    ctx.strokeStyle = '#4e4b45';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(36, y);
+    ctx.lineTo(476, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  rule(114);
 
+  // Txn No. is the scene's final txCount (14849); RRN = Y(8) + Julian day 223 + hour 15 + 6-digit STAN.
   ctx.textAlign = 'left';
-  ctx.font = '500 21px "IBM Plex Mono", monospace';
-  const rows: Array<[string, string]> = [
-    ['DATE', '11 AUG 2018'],
-    ['TIME', '15:14:08 IST'],
-    ['CARD', '4532 XXXX XXXX 4819'],
-    ['SWITCH', 'PROXY_SW_01'],
-    ['ISO-8583', '00 APPROVED'],
-    ['BATCH', '#14,849'],
-    ['DISPENSED', 'INR 25,000.00'],
+  const rows = [
+    'DATE 11/08/18      TIME 15:14',
+    `ATM ID    ${ATM_ID}`,
+    'CARD NO   XXXXXXXXXXXX4819',
+    'TXN NO    014849',
+    'RRN       822315014849',
+    'RESP CODE 000',
   ];
-
-  rows.forEach(([k, v], i) => {
-    const y = 176 + i * 44;
-    ctx.fillStyle = '#484640';
-    ctx.fillText(k, 38, y);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = i === 4 ? '#9e1c14' : '#18191c';
-    ctx.fillText(v, 474, y);
-    ctx.textAlign = 'left';
+  rows.forEach((row, i) => {
+    fitText(ctx, row, 38, 158 + i * 40, maxW - 4, 500, 21, MONO_FONT);
   });
 
+  rule(394);
+  fitText(ctx, 'WITHDRAWAL      RS. 10,000.00', 38, 440, maxW - 4, 600, 21, MONO_FONT);
+  rule(468);
+
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#2b2926';
-  ctx.font = '700 23px "IBM Plex Mono", monospace';
-  ctx.fillText('ISO-8583: 00 APPROVED', 256, 540);
-  ctx.font = '500 18px "IBM Plex Mono", monospace';
-  ctx.fillStyle = '#534f48';
-  ctx.fillText('PLEASE COLLECT NOTES', 256, 578);
+  fitText(ctx, 'THANK YOU', 256, 516, maxW, 500, 20, MONO_FONT);
 
   return finalizeTex(c, true, aniso);
 }
@@ -753,8 +776,8 @@ function createCurrencyTexture(aniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#38342d';
   ctx.font = '700 42px "IBM Plex Mono", monospace';
   ctx.fillText('₹2000', 312, 92);
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
-  ctx.fillText('RESERVE BANK SERIES · 2018', 250, 198);
+  ctx.textAlign = 'left';
+  fitText(ctx, 'RESERVE BANK OF INDIA', 290, 198, 180, 600, 15, MONO_FONT);
 
   // Subtle matte kraft teller currency strap around center
   ctx.fillStyle = '#bfb8a8';
@@ -768,13 +791,16 @@ function createCurrencyTexture(aniso: number): THREE.CanvasTexture {
   ctx.lineTo(270, 256);
   ctx.stroke();
 
+  // Bank paper band: denomination x pieces, plus the branch's rubber date stamp from the cassette load
   ctx.fillStyle = '#2d2a24';
-  ctx.font = '700 14px "IBM Plex Mono", monospace';
   ctx.save();
   ctx.translate(236, 128);
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
-  ctx.fillText('COSMOS BANK · 18 SHEETS', 0, 4);
+  ctx.textBaseline = 'middle';
+  fitText(ctx, '₹2000 × 100', 0, -12, 236, 700, 16, MONO_FONT);
+  ctx.fillStyle = 'rgba(58, 52, 112, 0.78)'; // violet stamp-pad ink
+  fitText(ctx, 'COSMOS BANK PUNE 10.08.18', 0, 14, 236, 600, 11, MONO_FONT);
   ctx.restore();
 
   return finalizeTex(c, true, aniso);
@@ -840,13 +866,13 @@ function createIndianAtmTopperTexture(aniso: number): {
 
   ctx.fillStyle = '#9db0c7';
   ctx.font = '500 24px "IBM Plex Mono", monospace';
-  ctx.fillText('MULTISTATE SCHEDULED BANK  ·  PUNE', 188, 174);
+  ctx.fillText('MULTI-STATE SCHEDULED BANK', 188, 174);
 
   ctx.fillStyle = '#c82b22';
   ctx.fillRect(188, 214, 150, 4);
   ctx.fillStyle = '#d4d0c7';
   ctx.font = '700 26px "IBM Plex Mono", monospace';
-  ctx.fillText('ATM  ·  24 HOURS', 356, 218);
+  ctx.fillText('24 HOURS ATM', 356, 218);
 
   // Subtle realistic internal LED-tube luminance falloff baked into acrylic header + paired emissive map
   const e = document.createElement('canvas');
@@ -1016,7 +1042,7 @@ function createFrostedDoorTextures(aniso: number): {
   ctx.fillText('THE COSMOS CO-OP. BANK', 256, 486);
   ctx.font = '600 21px "IBM Plex Mono", monospace';
   ctx.fillStyle = 'rgba(202, 214, 230, 0.68)';
-  ctx.fillText('24×7 ATM  ·  PUSH / PULL', 256, 526);
+  ctx.fillText('24×7 ATM', 256, 526);
 
   ctx.fillStyle = 'rgba(218, 226, 236, 0.62)';
   ctx.strokeStyle = 'rgba(218, 226, 236, 0.38)';
@@ -1058,16 +1084,14 @@ function createDoorNoticeTexture(aniso: number): THREE.CanvasTexture {
   ctx.fillText('YOU ARE UNDER CCTV SURVEILLANCE', 256, 42);
 
   ctx.fillStyle = '#151c27';
-  ctx.font = '700 30px system-ui, sans-serif';
-  ctx.fillText('कृपया दरवाजा नीट बंद करा', 256, 134);
+  fitText(ctx, 'कृपया दरवाजा नीट बंद करा', 256, 134, 460, 700, 30, DEVANAGARI_FONT);
 
   ctx.fillStyle = '#263040';
   ctx.font = '600 22px "IBM Plex Sans", system-ui, sans-serif';
   ctx.fillText('Please Close The Door Properly', 256, 184);
 
   ctx.fillStyle = '#5c6675';
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
-  ctx.fillText('REMOVE CARD & CASH BEFORE LEAVING', 256, 224);
+  fitText(ctx, 'DO NOT FORGET TO TAKE YOUR CARD & CASH', 256, 224, 460, 600, 15, MONO_FONT);
 
   return finalizeTex(c, true, aniso);
 }
@@ -1132,8 +1156,7 @@ function createFireExtLabelTexture(aniso: number): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#f2eee6';
-  ctx.font = '700 18px "IBM Plex Sans", system-ui, sans-serif';
-  ctx.fillText('ABC POWDER', 256, 170);
+  fitText(ctx, 'ABC DRY POWDER', 256, 170, 168, 700, 18, '"IBM Plex Sans", system-ui, sans-serif');
 
   ctx.fillStyle = '#9e1512';
   ctx.font = '700 32px "IBM Plex Mono", monospace';
@@ -1147,8 +1170,7 @@ function createFireExtLabelTexture(aniso: number): THREE.CanvasTexture {
   ctx.font = '600 11px "IBM Plex Mono", monospace';
   ctx.fillText('PULL PIN · AIM · SQUEEZE', 256, 290);
   ctx.fillStyle = '#7e1714';
-  ctx.font = '700 11px "IBM Plex Mono", monospace';
-  ctx.fillText('IS:15683 · AUG 2018', 256, 322);
+  fitText(ctx, 'IS:15683  MFG 03/2017', 256, 322, 168, 700, 11, MONO_FONT, 7);
 
   return finalizeTex(c, true, aniso);
 }
@@ -1240,8 +1262,7 @@ function createIndianNoticePlaqueTexture(aniso: number): THREE.CanvasTexture {
   ctx.font = '700 26px "IBM Plex Sans", system-ui, sans-serif';
   ctx.fillText('THE COSMOS CO-OP. BANK', 256, 54);
   ctx.fillStyle = '#8fa0b5';
-  ctx.font = '600 17px "IBM Plex Mono", monospace';
-  ctx.fillText('ATM SECURITY NOTICE · PUNE', 256, 88);
+  fitText(ctx, 'SAFETY TIPS FOR ATM USERS', 256, 88, 440, 600, 17, MONO_FONT);
 
   ctx.strokeStyle = '#b4b9c2';
   ctx.lineWidth = 4;
@@ -1255,8 +1276,7 @@ function createIndianNoticePlaqueTexture(aniso: number): THREE.CanvasTexture {
   ctx.fillText('CCTV SURVEILLANCE', 256, 256);
 
   ctx.fillStyle = '#b5becb';
-  ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText('कृपया एक समय में एक व्यक्ति', 256, 298);
+  fitText(ctx, 'एका वेळी एकच व्यक्ती', 256, 298, 440, 600, 22, DEVANAGARI_FONT);
 
   ctx.strokeStyle = '#2e3847';
   ctx.lineWidth = 2;
@@ -1267,17 +1287,16 @@ function createIndianNoticePlaqueTexture(aniso: number): THREE.CanvasTexture {
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#a6b0be';
-  ctx.font = '600 19px "IBM Plex Mono", monospace';
-  ctx.fillText('• ONE PERSON AT A TIME', 52, 382);
-  ctx.fillText('• SHIELD YOUR PIN ENTRY', 52, 426);
-  ctx.fillText('• COLLECT CARD & RECEIPT', 52, 470);
+  fitText(ctx, '• ONE PERSON AT A TIME', 52, 382, 410, 600, 19, MONO_FONT);
+  fitText(ctx, '• COVER THE KEYPAD WHILE ENTERING PIN', 52, 426, 410, 600, 19, MONO_FONT);
+  fitText(ctx, '• NEVER SHARE YOUR PIN WITH ANYONE', 52, 470, 410, 600, 19, MONO_FONT);
 
   ctx.fillStyle = '#11161f';
   ctx.fillRect(18, 548, 476, 74);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#8590a2';
-  ctx.font = '600 18px "IBM Plex Mono", monospace';
-  ctx.fillText('ATM ID: CB-4419  |  VISA / RuPay / NFS', 256, 586);
+  fitText(ctx, `ATM ID: ${ATM_ID}`, 256, 576, 440, 600, 18, MONO_FONT);
+  fitText(ctx, 'QUOTE THIS ATM ID FOR ANY COMPLAINT', 256, 604, 440, 500, 13, MONO_FONT);
 
   return finalizeTex(c, true, aniso);
 }
@@ -1374,16 +1393,19 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Deterministic 1024x768 2018 Indian Banking ATM Display Renderer:
- *  - f1..40:   COSMOS CO-OP BANK // TERMINAL CB-4419 · CARD DETECTED — INITIALIZING
- *  - f41..95:  EMV READ COMPLETE · ISO-8583 AUTH -> SWITCH (progress bar)
- *  - f96..134: ROUTE INTERCEPTED // PROXY_SW_01 (Stamp Vermilion banner) · ISO-8583 RESP: 00 [APPROVED]
- *              + batch counter TXN #14,849 // 28 JURISDICTIONS
- *  - f135..240: DISPENSING CASH · PLEASE COLLECT NOTES (updating cleanly as notes feed out)
+ * Deterministic 1024x768 ATM display. Shows the ordinary customer flow an NCR terminal in India would
+ * show; the FASTCash fraud happened in the bank's switch, so nothing on the ATM looked unusual.
+ *  - detected   (f1..48):   Welcome / Reading card, please wait
+ *  - auth       (f49..111): Please wait, your transaction is being processed (authProgress drives the bar)
+ *  - override   (f112..158): Approved by the switch -> Your cash is being counted
+ *  - dispensing (f159..288): Please take your cash
+ * English first, then Marathi and Hindi, as on Maharashtra ATMs.
  */
 function renderAtmScreen(ctx: CanvasRenderingContext2D, state: Sc02FrameState): void {
   const W = 1024;
   const H = 768;
+  const cx = W / 2;
+  const bodyMaxW = W - 200;
 
   ctx.fillStyle = '#0d1117';
   ctx.fillRect(0, 0, W, H);
@@ -1397,13 +1419,11 @@ function renderAtmScreen(ctx: CanvasRenderingContext2D, state: Sc02FrameState): 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#d4d0c6';
-  ctx.font = '600 25px "IBM Plex Mono", monospace';
-  ctx.fillText('COSMOS CO-OP BANK // TERMINAL CB-4419', 42, 46);
+  fitText(ctx, 'The Cosmos Co-operative Bank Ltd.', 42, 46, 620, 700, 28, SCREEN_FONT);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8b95a5';
-  ctx.font = '500 22px "IBM Plex Mono", monospace';
-  ctx.fillText(state.istTime, W - 42, 46);
+  fitText(ctx, `11/08/2018  ${state.istTime.slice(0, 5)}`, W - 42, 46, 280, 400, 22, SCREEN_FONT);
 
   // Subtle soft-key guide ticks
   ctx.fillStyle = '#263040';
@@ -1412,102 +1432,59 @@ function renderAtmScreen(ctx: CanvasRenderingContext2D, state: Sc02FrameState): 
     ctx.fillRect(W - 36, y - 3, 22, 6);
   });
 
-  ctx.textAlign = 'left';
+  const main = '#ece8df';
+  const sub = '#b8c0cc';
+  const local = '#98a6b8';
+
+  ctx.textAlign = 'center';
   if (state.screenPhase === 'detected') {
-    ctx.fillStyle = '#c89b52';
-    ctx.font = '600 22px "IBM Plex Mono", monospace';
-    ctx.fillText('MOTORIZED READER // TRACK-2 ACTIVE', 78, 212);
+    ctx.fillStyle = sub;
+    fitText(ctx, 'Welcome to The Cosmos Co-operative Bank', cx, 206, bodyMaxW, 400, 32, SCREEN_FONT);
 
-    ctx.fillStyle = '#e3dfd6';
-    ctx.font = '700 40px "IBM Plex Mono", monospace';
-    ctx.fillText('CARD DETECTED — INITIALIZING', 78, 294);
+    ctx.fillStyle = main;
+    fitText(ctx, 'Reading card… please wait', cx, 300, bodyMaxW, 700, 46, SCREEN_FONT);
 
-    ctx.fillStyle = '#8b95a5';
-    ctx.font = '500 24px "IBM Plex Mono", monospace';
-    ctx.fillText('VISA / RUPAY / NFS INTERBANK GATEWAY', 78, 372);
-    ctx.fillText('PUNE SWITCH NODE · 11 AUG 2018', 78, 418);
-
-    ctx.strokeStyle = '#283242';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(78, 506, W - 156, 86);
-    ctx.fillStyle = '#a2abb9';
-    ctx.font = '500 22px "IBM Plex Mono", monospace';
-    ctx.fillText('ENGAGING INTERNAL EMV ROLLERS...', 108, 549);
+    ctx.fillStyle = local;
+    fitText(ctx, 'कार्ड वाचले जात आहे, कृपया प्रतीक्षा करा', cx, 384, bodyMaxW, 400, 30, DEVANAGARI_FONT);
+    fitText(ctx, 'कार्ड पढ़ा जा रहा है, कृपया प्रतीक्षा करें', cx, 436, bodyMaxW, 400, 30, DEVANAGARI_FONT);
   } else if (state.screenPhase === 'auth') {
-    ctx.fillStyle = '#d49a4a';
-    ctx.font = '600 24px "IBM Plex Mono", monospace';
-    ctx.fillText('EMV READ COMPLETE', 78, 208);
+    ctx.fillStyle = main;
+    fitText(ctx, 'Please wait', cx, 250, bodyMaxW, 700, 48, SCREEN_FONT);
 
-    ctx.fillStyle = '#ece8df';
-    ctx.font = '700 42px "IBM Plex Mono", monospace';
-    ctx.fillText('ISO-8583 AUTH -> SWITCH', 78, 286);
+    ctx.fillStyle = sub;
+    fitText(ctx, 'Your transaction is being processed', cx, 314, bodyMaxW, 400, 32, SCREEN_FONT);
 
-    ctx.fillStyle = '#9aa5b5';
-    ctx.font = '500 24px "IBM Plex Mono", monospace';
-    ctx.fillText('PAN: 4532 8910 4120 4819  |  MODE: STAND-IN', 78, 356);
+    ctx.fillStyle = local;
+    fitText(ctx, 'कृपया प्रतीक्षा करा, आपला व्यवहार चालू आहे', cx, 392, bodyMaxW, 400, 30, DEVANAGARI_FONT);
+    fitText(ctx, 'कृपया प्रतीक्षा करें, आपका लेनदेन प्रगति पर है', cx, 444, bodyMaxW, 400, 30, DEVANAGARI_FONT);
 
-    const barX = 78;
-    const barY = 434;
-    const barW = W - 156;
-    const barH = 36;
-    ctx.fillStyle = '#18202c';
+    // Plain processing bar (no percentage), as on stock NCR wait screens
+    const barW = 360;
+    const barH = 8;
+    const barX = cx - barW / 2;
+    const barY = 518;
+    ctx.fillStyle = '#1c2430';
     ctx.fillRect(barX, barY, barW, barH);
-    ctx.fillStyle = '#d49a4a';
-    ctx.fillRect(barX, barY, Math.max(14, barW * state.authProgress), barH);
-
-    ctx.fillStyle = '#8690a0';
-    ctx.font = '500 22px "IBM Plex Mono", monospace';
-    ctx.fillText(`SWITCH HANDSHAKE PROGRESS   ${Math.round(state.authProgress * 100)}%`, 78, 518);
+    ctx.fillStyle = '#8fa3bf';
+    ctx.fillRect(barX, barY, Math.max(8, barW * state.authProgress), barH);
   } else if (state.screenPhase === 'override') {
-    // Sole Stamp Vermilion (#D92B21) screen alert banner
-    ctx.fillStyle = '#d92b21';
-    ctx.fillRect(78, 162, W - 156, 78);
-    ctx.fillStyle = '#f5f2ec';
-    ctx.font = '700 32px "IBM Plex Mono", monospace';
-    ctx.fillText('ROUTE INTERCEPTED // PROXY_SW_01', 106, 202);
+    ctx.fillStyle = main;
+    fitText(ctx, 'Your cash is being counted', cx, 270, bodyMaxW, 700, 46, SCREEN_FONT);
 
-    ctx.fillStyle = '#f0ece3';
-    ctx.font = '700 40px "IBM Plex Mono", monospace';
-    ctx.fillText('ISO-8583 RESP: 00 [APPROVED]', 78, 314);
+    ctx.fillStyle = sub;
+    fitText(ctx, 'Please wait', cx, 334, bodyMaxW, 400, 32, SCREEN_FONT);
 
-    ctx.fillStyle = '#c8a252';
-    ctx.font = '600 27px "IBM Plex Mono", monospace';
-    ctx.fillText(`TXN #${state.txCount.toLocaleString('en-US')} // 28 JURISDICTIONS`, 78, 392);
-
-    ctx.fillStyle = '#95a0b0';
-    ctx.font = '500 23px "IBM Plex Mono", monospace';
-    ctx.fillText('CBS LEDGER CHECK: BYPASSED BY PROXY OVERRIDE', 78, 444);
-
-    ctx.strokeStyle = '#3d2426';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(78, 514, W - 156, 86);
-    ctx.fillStyle = '#d92b21';
-    ctx.font = '700 23px "IBM Plex Mono", monospace';
-    ctx.fillText('PROXY OVERRIDE · AUTHORIZING DISPENSE SHUTTER', 106, 557);
+    ctx.fillStyle = local;
+    fitText(ctx, 'आपली रोकड मोजली जात आहे', cx, 412, bodyMaxW, 400, 30, DEVANAGARI_FONT);
+    fitText(ctx, 'आपकी नकदी गिनी जा रही है', cx, 464, bodyMaxW, 400, 30, DEVANAGARI_FONT);
   } else {
-    // Dispensing cash (f135..240)
-    ctx.fillStyle = '#d92b21';
-    ctx.fillRect(78, 158, W - 156, 68);
-    ctx.fillStyle = '#f5f2ec';
-    ctx.font = '700 28px "IBM Plex Mono", monospace';
-    ctx.fillText('PROXY OVERRIDE · ISO-8583 RESP: 00 [APPROVED]', 104, 193);
+    // Dispensing (f159..288)
+    ctx.fillStyle = main;
+    fitText(ctx, 'Please take your cash', cx, 280, bodyMaxW, 700, 52, SCREEN_FONT);
 
-    ctx.fillStyle = '#f2efe8';
-    ctx.font = '700 52px "IBM Plex Mono", monospace';
-    ctx.fillText('DISPENSING CASH', 78, 310);
-
-    ctx.fillStyle = '#d4d0c6';
-    ctx.font = '600 30px "IBM Plex Mono", monospace';
-    ctx.fillText('PLEASE COLLECT CASH', 78, 384);
-
-    ctx.fillStyle = '#c8a252';
-    ctx.font = '600 26px "IBM Plex Mono", monospace';
-    ctx.fillText(`TXN #${state.txCount.toLocaleString('en-US')} // 28 JURISDICTIONS`, 78, 466);
-
-    const feedPct = Math.min(100, Math.round((state.cashSlideMeters / 0.052) * 100));
-    ctx.fillStyle = '#8b95a5';
-    ctx.font = '500 22px "IBM Plex Mono", monospace';
-    ctx.fillText(`DISPENSER FEED: ${feedPct}%   |   DRAIN: INR ${state.batchLossCrore.toFixed(2)} CR`, 78, 548);
+    ctx.fillStyle = local;
+    fitText(ctx, 'कृपया आपली रोकड घ्या', cx, 368, bodyMaxW, 400, 32, DEVANAGARI_FONT);
+    fitText(ctx, 'कृपया अपनी नकदी लें', cx, 422, bodyMaxW, 400, 32, DEVANAGARI_FONT);
   }
 
   // Subtle physical LCD pixel-grid & natural viewing-angle corner falloff
@@ -1525,15 +1502,9 @@ function renderAtmScreen(ctx: CanvasRenderingContext2D, state: Sc02FrameState): 
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  // Footer
+  // Plain footer bar (no status text on a customer-facing screen)
   ctx.fillStyle = '#131821';
   ctx.fillRect(0, H - 56, W, 56);
-  ctx.fillStyle = '#6c7686';
-  ctx.font = '500 18px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('HOST LINK: LOCAL PROXY_SW_01', 42, H - 28);
-  ctx.textAlign = 'right';
-  ctx.fillText(`FRAME ${String(state.frameIndex).padStart(3, '0')} / 288`, W - 42, H - 28);
 }
 
 export function createSc02Textures(aniso: number, isSoftwareGl: boolean): Sc02Textures {

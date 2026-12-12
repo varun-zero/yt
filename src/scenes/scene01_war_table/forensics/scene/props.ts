@@ -37,30 +37,39 @@ export function createMaterialPalette(
   });
 
   // Aged brushed brass (#B89246, metalness 0.85, roughness 0.34, smooth anisotropic grain)
-  const agedBrass = new THREE.MeshStandardMaterial({
-    color: '#b89246',
-    roughness: 0.34,
-    metalness: 0.85,
+  // Photoreal pass: brass is a conductor -> metalness 1.0; anisotropic brushing along the rail axis.
+  const agedBrass = new THREE.MeshPhysicalMaterial({
+    color: '#b8914a',
+    roughness: 0.42,
+    metalness: 1.0,
+    anisotropy: 0.55,
     roughnessMap: textures.brassBrush.roughnessMap,
     bumpMap: textures.brassBrush.bumpMap,
     bumpScale: 0.00038,
   });
 
   // Slightly deeper machined knurl brass for vertical plinth flutes
-  const knurledBrass = new THREE.MeshStandardMaterial({
-    color: '#9c7a37',
-    roughness: 0.36,
-    metalness: 0.88,
+  const knurledBrass = new THREE.MeshPhysicalMaterial({
+    color: '#9a783a',
+    roughness: 0.38,
+    metalness: 1.0,
+    anisotropy: 0.3,
   });
 
   // Seamless monolithic honed dark slate (#0F1217 to #181C23, wide smooth honed satin)
-  const slate = new THREE.MeshStandardMaterial({
+  // Photoreal pass: honed slate is a dielectric (metalness 0) with a satin sheen (~0.55 roughness),
+  // deepened albedo and a faint sealer coat so the overhead pool draws a soft broad highlight.
+  const slate = new THREE.MeshPhysicalMaterial({
     map: textures.slate.map,
+    color: '#8a8f98',
     roughnessMap: textures.slate.roughnessMap,
     bumpMap: textures.slate.bumpMap,
-    bumpScale: 0.00055,
-    roughness: 0.90,
-    metalness: 0.08,
+    bumpScale: 0.0009,
+    roughness: 0.62,
+    metalness: 0.0,
+    specularIntensity: 0.7,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.55,
   });
 
   // Warm unbleached archival kraft folder (#967751, matte fibrous roughness 0.86)

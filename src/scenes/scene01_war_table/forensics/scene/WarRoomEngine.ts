@@ -7,6 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { N8AOPass } from 'n8ao';
+import { applyPhotorealPass } from '../../../shared/photorealPass';
 
 import {
   DURATION_SEC,
@@ -197,6 +199,7 @@ export class WarRoomEngine {
   private bloomPass: UnrealBloomPass | null = null;
   private filmPass: ShaderPass | null = null;
   private smaaPass: SMAAPass | null = null;
+  private n8aoPass: N8AOPass | null = null;
 
   private textures: SceneTextures;
   private palette: MaterialPalette;
@@ -246,7 +249,7 @@ export class WarRoomEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Cinema AgX tone mapping (exposure 1.0)
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 0.88; // photoreal pass: low-key nocturnal exposure
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -259,8 +262,9 @@ export class WarRoomEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#05070b');
-    this.scene.fog = new THREE.FogExp2('#05070b', 0.16);
+    // Photoreal pass: lifted off-black (no pure crushed void) so the room depth survives AgX
+    this.scene.background = new THREE.Color('#0a0d12');
+    this.scene.fog = new THREE.FogExp2('#0a0d12', 0.14);
 
     // Custom dark studio softbox PMREM
     this.envTexture = createDarkStudioSoftboxEnv(this.renderer);
@@ -286,6 +290,14 @@ export class WarRoomEngine {
       this.composer = new EffectComposer(this.renderer, msaaTarget);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
 
+      // Photoreal pass: full-res N8AO contact occlusion (markers, folders, plinths sit ON the slate)
+      this.n8aoPass = new N8AOPass(this.scene, this.camera, width, height);
+      Object.assign(this.n8aoPass.configuration, {
+        halfRes: false, aoSamples: 16, denoiseSamples: 8, denoiseRadius: 10,
+        aoRadius: 0.09, distanceFalloff: 0.6, intensity: 2.2, gammaCorrection: false,
+      });
+      this.composer.addPass(this.n8aoPass as unknown as RenderPass);
+
       // Smooth focus-racked shallow Depth of Field
       this.bokehPass = new BokehPass(this.scene, this.camera, {
         focus: 1.05,
@@ -299,7 +311,7 @@ export class WarRoomEngine {
         new THREE.Vector2(width, height),
         0.24,
         0.28,
-        1.15,
+        1.42,
       );
       this.composer.addPass(this.bloomPass);
 
@@ -343,6 +355,9 @@ export class WarRoomEngine {
     const fg = buildForegroundEvidenceCluster(this.textures, this.palette);
     this.scene.add(fg.group);
     this.interactables.push(...fg.interactables);
+
+    // Photoreal look-dev pass: chamfered hardware edges + world-space roughness/albedo breakup
+    applyPhotorealPass(this.scene, { maxBevel: 0.004, frequency: 2.2, roughnessBreakup: 0.24, albedoBreakup: 0.06 });
 
     // 7. Five Razor-Clean 1.9mm Stamp Vermilion (#C9261C) 3D Bezier Routing Arcs (60mm–140mm arch)
     // Restrained emission so they read as physical laser/ink, never a glowing red fireball!
@@ -583,6 +598,7 @@ export class WarRoomEngine {
       if (this.smaaPass) {
         const pr = this.renderer.getPixelRatio();
         this.smaaPass.setSize(width * pr, height * pr);
+        this.n8aoPass?.setSize(width, height);
       }
     }
   };

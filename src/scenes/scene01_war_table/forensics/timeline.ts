@@ -301,12 +301,12 @@ export const EXHIBITS: ExhibitInfo[] = [
     id: 'S-04',
     code: 'S-04',
     title: 'Global ATM Grid',
-    subtitle: '28 Countries · 148-Minute Coordinated Drain',
+    subtitle: '28 countries � Saturday 11 Aug 2018',
     timestamp: '11 Aug 2018 · 17:28 IST',
     summary:
-      'Across 28 jurisdictions from Dubai and Tokyo to Toronto, 14,849 fraudulent withdrawals drained ₹80.50 Cr via ATMs before bank engineers severed switch links.',
+      'On 11 Aug 2018, about 12,000 Visa withdrawals in 28 countries took ?78 crore and 2,849 RuPay withdrawals in India took ?2.5 crore, all approved by a proxy switch.',
     metrics: [
-      { label: 'ATM Total', value: '₹80.50 Cr' },
+      { label: 'ATM Total', value: '?80.5 cr' },
       { label: 'Combined Loss', value: '₹94.42 Cr' },
       { label: 'Jurisdictions', value: '28 Countries' },
     ],
@@ -318,10 +318,10 @@ export const EXHIBITS: ExhibitInfo[] = [
     id: 'card',
     code: 'E-01',
     title: 'Seized Track-2 Cloned Card',
-    subtitle: 'ISO ID-1 Matte Obsidian PVC · EMV Bypass',
+    subtitle: 'Blank white PVC � magstripe only',
     timestamp: 'Exhibit E-01 · Pune Cyber Cell',
     summary:
-      'Blank PVC debit card re-encoded with stolen Cosmos Bank Track-2 magstripe data. Standing approvals from the rogue proxy bypassed EMV chip verification.',
+      'A blank card written with copied Cosmos Bank magstripe data. The proxy switch approved it without asking the core banking system.',
     metrics: [
       { label: 'Format', value: 'ISO/IEC 7810 ID-1' },
       { label: 'BIN Mask', value: '4532 8910 XXXX 4819' },
@@ -338,11 +338,11 @@ export const EXHIBITS: ExhibitInfo[] = [
     subtitle: 'Cosmos Co-op Bank · 15:02–17:28 IST Ledger',
     timestamp: 'Exhibit E-02 · Forensics File',
     summary:
-      'Verified ISO-8583 authorization log showing 148 minutes of continuous standing response code 00 approvals while Core Banking balances remained frozen.',
+      'Switch log of withdrawals approved with response code 00 that the core banking system never saw.',
     metrics: [
-      { label: 'Window', value: '148 Minutes' },
+      { label: 'Date', value: '11 Aug 2018' },
       { label: 'Foreign Txns', value: '12,000+ Outside India' },
-      { label: 'Status', value: 'ANOMALY FLAGGED' },
+      { label: 'Status', value: 'Under review' },
     ],
     focusPos: [-0.62, TABLE_Y + 0.25, 0.56],
     focusTarget: [-0.62, TABLE_Y + 0.01, 0.24],

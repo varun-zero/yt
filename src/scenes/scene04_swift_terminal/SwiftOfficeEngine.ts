@@ -14,6 +14,7 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { applyPhotorealPass } from '../shared/photorealPass';
 
 import {
   OFFICE_ANCHORS,
@@ -229,6 +230,9 @@ export class SwiftOfficeEngine {
     // 2. Tight 2018 Pune Bank Treasury / SWIFT Operations Cabin (zero humans)
     this.rig = buildSwiftOfficeScene(this.textures, this.palette, this.isSoftwareGl);
     this.scene.add(this.rig.group);
+
+    // Photoreal look-dev pass: chamfered hardware edges + deterministic world-space roughness/albedo breakup
+    applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.22, albedoBreakup: 0.07 });
 
     // =========================================================================
     // 3. NATURAL MONSOON-DAWN WARM-VS-COOL LIGHTING RIG (decay: 2)
@@ -475,10 +479,11 @@ export class SwiftOfficeEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
+      applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.22, albedoBreakup: 0.07 });
 
       if (pbr.envMap) {
         this.scene.environment = pbr.envMap;
-        this.scene.environmentIntensity = 0.24;
+        this.scene.environmentIntensity = 0.11; // photoreal: HDRI fill only, prevents milky LCD glass + plaster veil
       }
 
       if (this.isSoftwareGl) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { deterministicHash, type Sc04FrameState } from './timeline';
+import { BASE_WIRE_ORDERS, deterministicHash, type Sc04FrameState } from './timeline';
 
 export interface Sc04Textures {
   primarySwiftTex: THREE.CanvasTexture;
@@ -43,10 +43,118 @@ function finalizeTex(
   return tex;
 }
 
+/** Windows 7-era system UI font stack and printer/terminal monospace stack. */
+const UI_FONT = '"Segoe UI", Tahoma, Arial, sans-serif';
+const MONO_FONT = '"Courier New", Courier, "Lucida Console", monospace';
+
 /**
- * Primary 24" 16:9 Institutional SWIFT Messaging Interface (1024x576)
- * Authentic 2018 enterprise bank UI: dark slate-navy header bar + muted grey-bone ledger panels
- * (zero cyberpunk neon, zero Matrix black-green tropes).
+ * Draws text at (x, y) and, if it is wider than maxW, compresses it horizontally so it fits.
+ * Honours the current ctx.textAlign (scaling is applied about the anchor point).
+ */
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+): void {
+  const width = ctx.measureText(text).width;
+  if (width <= maxW || width <= 0) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(maxW / width, 1);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+/** Formats an INR crore figure as Indian-grouped rupees, e.g. 4.64 -> "4,64,00,000.00". */
+function formatInrFromCrore(crore: number): string {
+  const rupees = Math.round(crore * 1e7);
+  const s = String(rupees);
+  if (s.length <= 3) return `${s}.00`;
+  const last3 = s.slice(-3);
+  let rest = s.slice(0, -3);
+  const groups: string[] = [];
+  while (rest.length > 2) {
+    groups.unshift(rest.slice(-2));
+    rest = rest.slice(0, -2);
+  }
+  if (rest.length > 0) groups.unshift(rest);
+  return `${groups.join(',')},${last3}.00`;
+}
+
+/** SWIFT FIN amount syntax (comma decimal, no grouping), e.g. 4.64 crore -> "46400000,". */
+function finAmountFromCrore(crore: number): string {
+  return `${Math.round(crore * 1e7)},`;
+}
+
+/** 16-character sender's references (field :20:) for the three outgoing MT103s and the MT192 recall. */
+const MT103_REFS = ['COSB180813FX0419', 'COSB180813FX0420', 'COSB180813FX0421'];
+const MT103_SUFFIXES = ['180813000412', '180813000413', '180813000414'];
+const MT103_ISNS = ['000123', '000124', '000125'];
+const MT192_REF = 'COSB180813RC0001';
+const MT192_SUFFIX = '180813000431';
+const MT192_ISN = '000126';
+/** Frame at which the MT192 recall request receives its network ACK (trace beat starts at f210). */
+const MT192_ACK_FRAME = 252;
+
+const ORDERING_ACCOUNT = '/00120100004417';
+const BENEFICIARY_ACCOUNT = '/787-482915-883';
+
+/** Windows 7 Basic-style window chrome: title bar + caption buttons. */
+function drawWindowChrome(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  title: string,
+  barH: number,
+): void {
+  const g = ctx.createLinearGradient(0, 0, 0, barH);
+  g.addColorStop(0, '#dbe5f1');
+  g.addColorStop(1, '#c9d7e8');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, barH);
+  ctx.fillStyle = '#9fb1c8';
+  ctx.fillRect(0, barH - 1, w, 1);
+
+  // Small application icon
+  ctx.fillStyle = '#2f5c8f';
+  ctx.fillRect(9, Math.round(barH / 2) - 7, 14, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(12, Math.round(barH / 2) - 3, 8, 2);
+  ctx.fillRect(12, Math.round(barH / 2) + 1, 8, 2);
+
+  ctx.fillStyle = '#1e1e1e';
+  ctx.font = `400 ${Math.round(barH * 0.5)}px ${UI_FONT}`;
+  ctx.textBaseline = 'middle';
+  fitText(ctx, title, 30, barH / 2 + 1, w - 170);
+
+  // Minimise / maximise / close caption buttons
+  const bw = Math.round(barH * 1.3);
+  const bh = barH - 9;
+  const by = 3;
+  const labels = ['–', '□', '×'];
+  for (let i = 0; i < 3; i++) {
+    const bx = w - 6 - (3 - i) * (bw + 1);
+    ctx.fillStyle = i === 2 ? '#c75050' : '#e6ecf4';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = i === 2 ? '#8f3030' : '#8ea1b9';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    ctx.fillStyle = i === 2 ? '#ffffff' : '#2a2a2a';
+    ctx.font = `700 ${Math.round(bh * 0.7)}px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(labels[i], bx + bw / 2, by + bh / 2 + 1);
+    ctx.textAlign = 'left';
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
+/**
+ * Primary 24" 16:9 SWIFT Alliance Access workstation (1024x576):
+ * "Message File" list of the day's outgoing FIN messages with a message-text preview pane.
  */
 function createPrimarySwiftScreen(maxAniso: number): {
   tex: THREE.CanvasTexture;
@@ -62,183 +170,264 @@ function createPrimarySwiftScreen(maxAniso: number): {
 
   let lastKey = '';
 
+  const columns: Array<{ label: string; width: number; align?: 'right' }> = [
+    { label: 'Suffix', width: 118 },
+    { label: 'Sender', width: 112 },
+    { label: 'Receiver', width: 112 },
+    { label: 'MT', width: 46 },
+    { label: 'Reference', width: 162 },
+    { label: 'Currency', width: 72 },
+    { label: 'Amount', width: 140, align: 'right' },
+    { label: 'Status', width: 102 },
+    { label: 'Network', width: 0 },
+  ];
+
   const update = (state: Sc04FrameState) => {
-    const key = `${state.dispatchedCount}-${state.traceAlertActive ? 1 : 0}-${state.clockSecondTick}-${state.frameIndex >= 72 ? 1 : 0}-${state.printerBusy > 0.1 ? 1 : 0}`;
+    const signing = state.frameIndex >= 72;
+    const recallAcked = state.traceAlertActive && state.frameIndex >= MT192_ACK_FRAME;
+    const printing = state.printerBusy > 0.1;
+    const key = `${state.dispatchedCount}-${state.traceAlertActive ? 1 : 0}-${state.clockSecondTick}-${signing ? 1 : 0}-${printing ? 1 : 0}-${recallAcked ? 1 : 0}`;
     if (key === lastKey) return;
     lastKey = key;
 
-    // 1. Muted institutional enterprise workspace background (matte cool grey-bone)
-    ctx.fillStyle = '#c4cad1';
+    // Window background (Windows 7 "button face" grey)
+    ctx.fillStyle = '#f0f0f0';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle LCD matte edge vignette
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 90, w * 0.5, h * 0.5, w * 0.65);
-    grad.addColorStop(0, 'rgba(255,255,255,0.06)');
-    grad.addColorStop(1, 'rgba(18,24,34,0.14)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
+    // 1. Title bar
+    drawWindowChrome(ctx, w, 'Alliance Access - Message File', 30);
 
-    // 2. Top Institutional Slate-Navy Header Bar
-    ctx.fillStyle = '#182436';
-    ctx.fillRect(0, 0, w, 58);
-    ctx.fillStyle = '#2d405a';
-    ctx.fillRect(0, 56, w, 2);
+    // 2. Menu bar
+    ctx.fillStyle = '#f5f6f7';
+    ctx.fillRect(0, 30, w, 22);
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = `400 13px ${UI_FONT}`;
+    let mx = 10;
+    ['File', 'Edit', 'Search', 'Message', 'View', 'Window', 'Help'].forEach((m) => {
+      ctx.fillText(m, mx, 46);
+      mx += ctx.measureText(m).width + 18;
+    });
+    ctx.fillStyle = '#d9d9d9';
+    ctx.fillRect(0, 52, w, 1);
 
-    ctx.fillStyle = '#e5e9ef';
-    ctx.font = '600 18px "IBM Plex Mono", monospace';
-    ctx.fillText('SWIFT INTERFACE // TERM TR-04 · COSMOS CO-OP BANK · PUNE', 24, 35);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#a9b8ca';
-    ctx.font = '500 15px "IBM Plex Mono", monospace';
-    ctx.fillText(`MON 13 AUG 2018 · ${state.istTime}`, w - 24, 34);
-    ctx.textAlign = 'left';
-
-    // 3. Sub-header / Session Ribbon
-    ctx.fillStyle = '#d9dee4';
-    ctx.fillRect(0, 58, w, 40);
-    ctx.fillStyle = '#aeb6c0';
-    ctx.fillRect(0, 97, w, 1);
-
-    ctx.fillStyle = '#263242';
-    ctx.font = '600 13px "IBM Plex Mono", monospace';
-    ctx.fillText('BIC: COSBINBBXXX   |   CHANNEL: FIN-MT103   |   HSM TOKEN: HSM-04', 24, 83);
-
-    const hsmActive = state.frameIndex >= 72;
-    ctx.fillStyle = state.traceAlertActive
-      ? '#b81f17'
-      : hsmActive
-        ? '#c9261c'
-        : '#2b6a48';
-    ctx.fillRect(w - 236, 67, 212, 22);
-    ctx.fillStyle = '#f4f6f8';
-    ctx.font = '600 12px "IBM Plex Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      state.traceAlertActive
-        ? 'ALERT: TRACE ACTIVE'
-        : hsmActive
-          ? 'HSM SIGNING // AUTO'
-          : 'HSM READY // IDLE',
-      w - 130,
-      82,
-    );
-    ctx.textAlign = 'left';
-
-    // 4. Optional Restrained Vermilion Alert Banner (f210..288)
-    let contentTop = 114;
-    if (state.traceAlertActive) {
-      ctx.fillStyle = '#b91f17';
-      ctx.fillRect(24, 108, w - 48, 38);
-      ctx.fillStyle = '#f8f5f0';
-      ctx.font = '700 15px "IBM Plex Mono", monospace';
-      ctx.fillText(
-        'ALERT: UNAUTHORIZED WIRE — TRACE ACTIVE  |  15-MIN WINDOW  |  HANG SENG FREEZE INITIATED',
-        38,
-        132,
-      );
-      contentTop = 156;
-    }
-
-    // 5. Summary Ledger Strip (MT103 Type + Cumulative Value)
-    ctx.fillStyle = '#e4e7ec';
-    ctx.fillRect(24, contentTop, w - 48, 74);
-    ctx.strokeStyle = '#9aa3af';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(24, contentTop, w - 48, 74);
-
-    ctx.fillStyle = '#4e5a68';
-    ctx.font = '600 12px "IBM Plex Mono", monospace';
-    ctx.fillText('MESSAGE CLASS', 42, contentTop + 24);
-    ctx.fillText('BENEFICIARY', 378, contentTop + 24);
-    ctx.fillText('CUMULATIVE VALUE', w - 252, contentTop + 24);
-
-    ctx.fillStyle = '#151f2d';
-    ctx.font = '700 17px "IBM Plex Mono", monospace';
-    ctx.fillText('TYPE: MT103 · CREDIT TRANSFER', 42, contentTop + 52);
-    ctx.fillText('ALM TRADING LIMITED', 378, contentTop + 52);
-
-    ctx.fillStyle = state.dispatchedCount > 0 ? '#b91f17' : '#1b2636';
-    ctx.font = '700 22px "IBM Plex Mono", monospace';
-    ctx.fillText(`INR ${state.cumulativeCrore.toFixed(2)} CR`, w - 252, contentTop + 54);
-
-    // 6. Three Sequential MT103 Wire Queue Rows
-    const tableTop = contentTop + 90;
-    ctx.fillStyle = '#253347';
-    ctx.fillRect(24, tableTop, w - 48, 32);
-    ctx.fillStyle = '#d7dee7';
-    ctx.font = '600 12px "IBM Plex Mono", monospace';
-    ctx.fillText('ORDER', 38, tableTop + 20);
-    ctx.fillText('BENEFICIARY & RECEIVING BANK', 152, tableTop + 20);
-    ctx.fillText('VALUE', 625, tableTop + 20);
-    ctx.fillText('DISPATCH STATUS', 755, tableTop + 20);
-
-    const rowH = state.traceAlertActive ? 74 : 84;
-    state.wireOrders.forEach((order, idx) => {
-      const y = tableTop + 34 + idx * (rowH + 6);
-      const isSent = order.status !== 'QUEUED';
-
-      ctx.fillStyle = isSent ? '#e8dfdc' : '#e0e4e9';
-      ctx.fillRect(24, y, w - 48, rowH);
-      ctx.strokeStyle = isSent ? '#c98882' : '#adb5c0';
+    // 3. Toolbar (text buttons)
+    let bx = 8;
+    ctx.font = `400 13px ${UI_FONT}`;
+    ['Search', 'Open', 'Print', 'Route', 'Refresh'].forEach((b) => {
+      const bw = ctx.measureText(b).width + 22;
+      ctx.fillStyle = '#fbfbfb';
+      ctx.fillRect(bx, 57, bw, 22);
+      ctx.strokeStyle = '#adadad';
       ctx.lineWidth = 1;
-      ctx.strokeRect(24, y, w - 48, rowH);
+      ctx.strokeRect(bx + 0.5, 57.5, bw - 1, 21);
+      ctx.fillStyle = '#1e1e1e';
+      ctx.fillText(b, bx + 11, 73);
+      bx += bw + 5;
+    });
+    ctx.fillStyle = '#d9d9d9';
+    ctx.fillRect(0, 84, w, 1);
 
-      ctx.fillStyle = isSent ? '#d6281e' : '#6c7a8c';
-      ctx.fillRect(24, y, 5, rowH);
+    // 4. Search criteria line
+    ctx.fillStyle = '#333333';
+    ctx.font = `400 13px ${UI_FONT}`;
+    fitText(
+      ctx,
+      'Creation date: 13/08/2018    Direction: Emission    Instance type: Original    Network: SWIFT    Unit: None',
+      10,
+      102,
+      w - 20,
+    );
 
-      ctx.fillStyle = '#16202e';
-      ctx.font = '700 16px "IBM Plex Mono", monospace';
-      ctx.fillText(order.id, 40, y + 30);
-      ctx.fillStyle = '#536070';
-      ctx.font = '500 12px "IBM Plex Mono", monospace';
-      ctx.fillText(order.reference, 40, y + 52);
+    // 5. Message list
+    const listX = 8;
+    const listY = 112;
+    const listW = w - 16;
+    const headerH = 24;
+    const rowH = 26;
+    const listH = 4 * rowH + headerH + 6;
 
-      ctx.fillStyle = '#141e2b';
-      ctx.font = '700 16px "IBM Plex Mono", monospace';
-      ctx.fillText(`BENEFICIARY: ${order.beneficiary}`, 152, y + 30);
-      ctx.fillStyle = '#384658';
-      ctx.font = '500 13px "IBM Plex Mono", monospace';
-      ctx.fillText(`BANK: ${order.bank}`, 152, y + 54);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(listX, listY, listW, listH);
+    ctx.strokeStyle = '#828790';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(listX + 0.5, listY + 0.5, listW - 1, listH - 1);
 
-      ctx.fillStyle = '#16202e';
-      ctx.font = '700 16px "IBM Plex Mono", monospace';
-      ctx.fillText(`INR ${order.amountCrore.toFixed(2)} CR`, 616, y + 42);
+    ctx.fillStyle = '#f3f3f3';
+    ctx.fillRect(listX + 1, listY + 1, listW - 2, headerH);
+    ctx.fillStyle = '#d5d5d5';
+    ctx.fillRect(listX + 1, listY + headerH, listW - 2, 1);
 
-      const badgeX = 755;
-      const badgeY = y + (rowH - 32) / 2;
-      const badgeW = 228;
-      if (order.status === 'QUEUED') {
-        ctx.fillStyle = '#c5ccd5';
-        ctx.fillRect(badgeX, badgeY, badgeW, 32);
-        ctx.strokeStyle = '#7e8997';
-        ctx.strokeRect(badgeX, badgeY, badgeW, 32);
-        ctx.fillStyle = '#2e3948';
+    const colX: number[] = [];
+    let cx = listX + 1;
+    columns.forEach((col) => {
+      colX.push(cx);
+      cx += col.width;
+    });
+    const lastColW = listX + listW - 1 - colX[colX.length - 1];
+
+    ctx.font = `400 13px ${UI_FONT}`;
+    columns.forEach((col, i) => {
+      const cw = col.width || lastColW;
+      ctx.fillStyle = '#1e1e1e';
+      if (col.align === 'right') {
+        ctx.textAlign = 'right';
+        fitText(ctx, col.label, colX[i] + cw - 8, listY + 17, cw - 12);
+        ctx.textAlign = 'left';
       } else {
-        ctx.fillStyle = '#d6281e';
-        ctx.fillRect(badgeX, badgeY, badgeW, 32);
-        ctx.fillStyle = '#f8f5f0';
+        fitText(ctx, col.label, colX[i] + 6, listY + 17, cw - 12);
       }
-      ctx.font = '700 13px "IBM Plex Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        order.status === 'TRACE ACTIVE' ? 'UNAUTHORIZED · TRACE' : order.status,
-        badgeX + badgeW / 2,
-        badgeY + 21,
-      );
-      ctx.textAlign = 'left';
+      if (i < columns.length - 1) {
+        ctx.fillStyle = '#dedede';
+        ctx.fillRect(colX[i] + cw - 1, listY + 3, 1, headerH - 6);
+      }
     });
 
-    // 7. Bottom Footer Bar
-    ctx.fillStyle = '#1d2838';
-    ctx.fillRect(0, h - 32, w, 32);
-    ctx.fillStyle = '#9aa8ba';
-    ctx.font = '500 12px "IBM Plex Mono", monospace';
-    ctx.fillText(
-      `QUEUE: ${state.dispatchedCount}/3 DISPATCHED   |   PRINT SPOOLER: ${state.printerBusy > 0.1 ? 'PRINTING SLIP' : state.paperFeedProgress > 0.9 ? 'SLIP COMPLETE' : 'READY'}   |   OPERATOR: [UNATTENDED]`,
-      24,
-      h - 11,
-    );
+    type Row = { cells: string[]; selected: boolean };
+    const rows: Row[] = [];
+
+    // Selection: last dispatched MT103 (or first queued) until the recall exists, then the MT192.
+    const selectedMt103 = Math.max(0, state.dispatchedCount - 1);
+
+    state.wireOrders.forEach((order, idx) => {
+      const sent = order.status !== 'QUEUED';
+      const status = sent ? 'Completed' : 'Live';
+      const network = sent ? 'Network Ack' : signing ? 'Waiting' : '';
+      rows.push({
+        cells: [
+          MT103_SUFFIXES[idx] ?? '',
+          'COSBINBBXXX',
+          'HASEHKHHXXX',
+          '103',
+          MT103_REFS[idx] ?? order.reference,
+          'INR',
+          formatInrFromCrore(order.amountCrore),
+          status,
+          network,
+        ],
+        selected: !state.traceAlertActive && idx === selectedMt103,
+      });
+    });
+
+    if (state.traceAlertActive) {
+      rows.push({
+        cells: [
+          MT192_SUFFIX,
+          'COSBINBBXXX',
+          'HASEHKHHXXX',
+          '192',
+          MT192_REF,
+          '',
+          '',
+          recallAcked ? 'Completed' : 'Live',
+          recallAcked ? 'Network Ack' : 'Waiting',
+        ],
+        selected: true,
+      });
+    }
+
+    rows.forEach((row, r) => {
+      const y = listY + headerH + 2 + r * rowH;
+      if (row.selected) {
+        ctx.fillStyle = '#cce8ff';
+        ctx.fillRect(listX + 2, y, listW - 4, rowH - 2);
+        ctx.strokeStyle = '#99d1ff';
+        ctx.strokeRect(listX + 2.5, y + 0.5, listW - 5, rowH - 3);
+      }
+      ctx.font = `400 14px ${UI_FONT}`;
+      row.cells.forEach((cell, i) => {
+        if (!cell) return;
+        const col = columns[i];
+        const cw = col.width || lastColW;
+        ctx.fillStyle = '#1a1a1a';
+        if (col.align === 'right') {
+          ctx.textAlign = 'right';
+          fitText(ctx, cell, colX[i] + cw - 8, y + 18, cw - 12);
+          ctx.textAlign = 'left';
+        } else {
+          fitText(ctx, cell, colX[i] + 6, y + 18, cw - 12);
+        }
+      });
+    });
+
+    // 6. Message text preview pane (FIN block format, Courier like Alliance's text view)
+    const paneY = listY + listH + 8;
+    const paneH = h - 26 - paneY - 6;
+    ctx.fillStyle = '#e8e8e8';
+    ctx.fillRect(listX, paneY, listW, 22);
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = `400 13px ${UI_FONT}`;
+
+    let previewTitle: string;
+    let previewLines: string[];
+    if (state.traceAlertActive) {
+      previewTitle = `Message text - MT 192 Request for Cancellation - ${MT192_REF}`;
+      previewLines = [
+        `{1:F01COSBINBBAXXX0419${MT192_ISN}}{2:I192HASEHKHHXXXXN}{3:{108:RC0001}}`,
+        `{4:`,
+        `:20:${MT192_REF}`,
+        `:21:${MT103_REFS[0]}`,
+        `:11S:103`,
+        `180813`,
+        `:79:URGENT - REQUEST FOR CANCELLATION`,
+        `PLEASE STOP PAYMENT AND RETURN FUNDS IF ALREADY CREDITED.`,
+        `OUR MT103 REF ${MT103_REFS[0]}, ${MT103_REFS[1]}, ${MT103_REFS[2]}`,
+        `DD 13.08.2018 FOR TOTAL INR ${formatInrFromCrore(state.cumulativeCrore)}`,
+        `IFO ALM TRADING LIMITED. PAYMENTS NOT AUTHORISED BY US.`,
+        `-}`,
+      ];
+    } else {
+      const idx = Math.min(selectedMt103, state.wireOrders.length - 1);
+      const order = state.wireOrders[idx];
+      const ref = MT103_REFS[idx] ?? order.reference;
+      previewTitle = `Message text - MT 103 Single Customer Credit Transfer - ${ref}`;
+      previewLines = [
+        `{1:F01COSBINBBAXXX0419${MT103_ISNS[idx]}}{2:I103HASEHKHHXXXXN}{3:{108:FX${ref.slice(-4)}}}`,
+        `{4:`,
+        `:20:${ref}`,
+        `:23B:CRED`,
+        `:32A:180813INR${finAmountFromCrore(order.amountCrore)}`,
+        `:50K:${ORDERING_ACCOUNT}`,
+        `THE COSMOS CO-OPERATIVE BANK LTD`,
+        `PUNE 411007 INDIA`,
+        `:59:${BENEFICIARY_ACCOUNT}`,
+        `ALM TRADING LIMITED`,
+        `HONG KONG`,
+        `:71A:OUR`,
+        `-}`,
+      ];
+    }
+    fitText(ctx, previewTitle, listX + 8, paneY + 16, listW - 16);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(listX, paneY + 22, listW, paneH - 22);
+    ctx.strokeStyle = '#828790';
+    ctx.strokeRect(listX + 0.5, paneY + 0.5, listW - 1, paneH - 1);
+
+    ctx.fillStyle = '#111111';
+    ctx.font = `400 15px ${MONO_FONT}`;
+    const lineH = Math.min(18, (paneH - 34) / previewLines.length);
+    previewLines.forEach((ln, i) => {
+      fitText(ctx, ln, listX + 12, paneY + 40 + i * lineH, listW - 24);
+    });
+
+    // 7. Status bar
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(0, h - 24, w, 24);
+    ctx.fillStyle = '#d7d7d7';
+    ctx.fillRect(0, h - 24, w, 1);
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = `400 13px ${UI_FONT}`;
+    const left = printing ? 'Printing message to Local Printer...' : 'Ready';
+    fitText(ctx, left, 8, h - 8, 300);
+    ctx.fillText(`${rows.length} message(s)`, 330, h - 8);
+    ctx.fillText('LT COSBINBBA  -  FIN session 0419', 470, h - 8);
+    ctx.textAlign = 'right';
+    ctx.fillText(`13/08/2018  ${state.istTime.replace(' IST', '')}`, w - 10, h - 8);
+    ctx.textAlign = 'left';
+    for (let i = 1; i < 4; i++) {
+      ctx.fillStyle = '#d0d0d0';
+      ctx.fillRect([320, 460, 790][i - 1], h - 20, 1, 16);
+    }
 
     tex.needsUpdate = true;
   };
@@ -247,7 +436,7 @@ function createPrimarySwiftScreen(maxAniso: number): {
 }
 
 /**
- * Secondary 22" 16:9 Network / Queue Audit Log Monitor (768x432)
+ * Secondary 22" 16:9 monitor (768x432): Alliance Access Event Journal list.
  */
 function createSecondaryAuditScreen(maxAniso: number): {
   tex: THREE.CanvasTexture;
@@ -263,22 +452,23 @@ function createSecondaryAuditScreen(maxAniso: number): {
 
   let lastKey = '';
 
-  const baseEntries = [
-    '09:13:42  [SYS]  SWIFT ALLIANCE GATEWAY LINK UP (COSBINBB)',
-    '09:13:48  [HSM]  USB SMART-CARD HSM-04 PRESENT · SLOT 01',
-    '09:13:55  [AUD]  NOSTRO LEDGER POLL · IDLE',
-    '09:14:00  [QUE]  BATCH #TR04-813 LOADED · 3x MT103 PENDING',
-    '09:14:03  [HSM]  PKI SIGNATURE GENERATED · KEY #4401-A',
-    '09:14:03  [FIN]  TX MSG 01/03 -> HASEHKHH (HANG SENG HK) · 4.64 CR',
-    '09:14:04  [ACK]  FIN ACK RECEIVED · MIR 180813COSB00419',
-    '09:14:05  [FIN]  TX MSG 02/03 -> HASEHKHH (HANG SENG HK) · 4.64 CR',
-    '09:14:06  [ACK]  FIN ACK RECEIVED · MIR 180813COSB00420',
-    '09:14:07  [FIN]  TX MSG 03/03 -> HASEHKHH (HANG SENG HK) · 4.64 CR',
-    '09:14:08  [ACK]  FIN ACK RECEIVED · CUMULATIVE INR 13.92 CR',
-    '09:14:08  [PRT]  DOT-MATRIX CONFIRMATION SLIP SPOOLED',
-    '09:14:09  [SEC]  ANOMALY: ZERO DUAL-CONTROL CHECKER SESSION',
-    '09:14:09  [TRC]  UNAUTHORIZED WIRE DETECTED · TRACE: 15 MIN',
-    '09:14:10  [FRZ]  MT199 RECALL DISPATCHED -> HANG SENG BANK HK',
+  // [time, severity, class, description]
+  const baseEntries: Array<[string, string, string, string]> = [
+    ['09:13:42', 'Info', 'SIS', 'Logical terminal COSBINBBA: login acknowledged'],
+    ['09:13:43', 'Info', 'SIS', 'COSBINBBA FIN select acknowledged, session 0419'],
+    ['09:13:48', 'Info', 'Security', 'Operator signed on from TRSY-PC04'],
+    ['09:13:55', 'Info', 'MXS', 'Message file: 3 message(s) created, MT 103'],
+    ['09:14:00', 'Info', 'Routing', '3 message(s) routed to _SI_to_SWIFT'],
+    ['09:14:03', 'Info', 'SIS', `MT 103 ${MT103_REFS[0]} sent, ISN ${MT103_ISNS[0]}`],
+    ['09:14:04', 'Info', 'SIS', `ACK received for ISN ${MT103_ISNS[0]}`],
+    ['09:14:05', 'Info', 'SIS', `MT 103 ${MT103_REFS[1]} sent, ISN ${MT103_ISNS[1]}`],
+    ['09:14:06', 'Info', 'SIS', `ACK received for ISN ${MT103_ISNS[1]}`],
+    ['09:14:07', 'Info', 'SIS', `MT 103 ${MT103_REFS[2]} sent, ISN ${MT103_ISNS[2]}`],
+    ['09:14:08', 'Info', 'SIS', `ACK received for ISN ${MT103_ISNS[2]}`],
+    ['09:14:08', 'Info', 'Printer', `Message ${MT103_SUFFIXES[0]} printed on Local Printer`],
+    ['09:14:09', 'Info', 'MXS', `MT 192 ${MT192_REF} created, related ref ${MT103_REFS[0]}`],
+    ['09:14:10', 'Info', 'SIS', `MT 192 ${MT192_REF} sent, ISN ${MT192_ISN}`],
+    ['09:14:11', 'Info', 'SIS', `ACK received for ISN ${MT192_ISN}`],
   ];
 
   const update = (state: Sc04FrameState) => {
@@ -290,55 +480,85 @@ function createSecondaryAuditScreen(maxAniso: number): {
     if (key === lastKey) return;
     lastKey = key;
 
-    ctx.fillStyle = '#151a21';
+    ctx.fillStyle = '#f0f0f0';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#202833';
-    ctx.fillRect(0, 0, w, 40);
-    ctx.fillStyle = '#b9c2ce';
-    ctx.font = '600 14px "IBM Plex Mono", monospace';
-    ctx.fillText('SWIFT ALLIANCE // FIN AUDIT & QUEUE MONITOR [TERM TR-04]', 18, 25);
+    drawWindowChrome(ctx, w, 'Alliance Access - Event Journal', 28);
 
-    ctx.fillStyle = '#323e4e';
-    ctx.fillRect(0, 40, w, 1);
+    // Menu bar
+    ctx.fillStyle = '#f5f6f7';
+    ctx.fillRect(0, 28, w, 20);
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = `400 12px ${UI_FONT}`;
+    let mx = 9;
+    ['File', 'Edit', 'Search', 'View', 'Window', 'Help'].forEach((m) => {
+      ctx.fillText(m, mx, 42);
+      mx += ctx.measureText(m).width + 16;
+    });
+    ctx.fillStyle = '#d9d9d9';
+    ctx.fillRect(0, 48, w, 1);
 
-    let topY = 66;
-    if (state.traceAlertActive) {
-      ctx.fillStyle = '#a8221a';
-      ctx.fillRect(16, 52, w - 32, 54);
-      ctx.fillStyle = '#f5f2eb';
-      ctx.font = '700 15px "IBM Plex Mono", monospace';
-      ctx.fillText('UNAUTHORIZED WIRE DETECTED // TRACE: 15 MIN', 30, 74);
-      ctx.font = '600 13px "IBM Plex Mono", monospace';
-      ctx.fillStyle = '#f2d4cf';
-      ctx.fillText('HANG SENG BANK HK FREEZE INITIATED · CALL TREASURY DESK', 30, 96);
-      topY = 128;
-    }
+    ctx.fillStyle = '#333333';
+    fitText(ctx, 'Search criteria:  Date 13/08/2018    Severity: All    Class: All', 9, 64, w - 18);
 
-    ctx.font = '500 13px "IBM Plex Mono", monospace';
-    const startIdx = Math.max(0, visibleLines - (state.traceAlertActive ? 11 : 13));
-    for (let i = startIdx; i < visibleLines; i++) {
-      const line = baseEntries[i];
-      const y = topY + (i - startIdx) * 24;
-      if (line.includes('[SEC]') || line.includes('[TRC]') || line.includes('[FRZ]')) {
-        ctx.fillStyle = '#e06b60';
-      } else if (line.includes('[ACK]') || line.includes('[FIN]')) {
-        ctx.fillStyle = '#d3cbbd';
-      } else {
-        ctx.fillStyle = '#8b96a4';
+    // Event list
+    const listX = 6;
+    const listY = 72;
+    const listW = w - 12;
+    const listH = h - 24 - listY - 4;
+    const headerH = 22;
+    const rowH = 22;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(listX, listY, listW, listH);
+    ctx.strokeStyle = '#828790';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(listX + 0.5, listY + 0.5, listW - 1, listH - 1);
+    ctx.fillStyle = '#f3f3f3';
+    ctx.fillRect(listX + 1, listY + 1, listW - 2, headerH);
+    ctx.fillStyle = '#d5d5d5';
+    ctx.fillRect(listX + 1, listY + headerH, listW - 2, 1);
+
+    const colW = [140, 56, 74, listW - 2 - 140 - 56 - 74];
+    const colX = [listX + 1];
+    for (let i = 1; i < colW.length; i++) colX.push(colX[i - 1] + colW[i - 1]);
+    ctx.font = `400 12px ${UI_FONT}`;
+    ['Date/Time', 'Severity', 'Class', 'Description'].forEach((lbl, i) => {
+      ctx.fillStyle = '#1e1e1e';
+      fitText(ctx, lbl, colX[i] + 6, listY + 15, colW[i] - 10);
+      if (i < 3) {
+        ctx.fillStyle = '#dedede';
+        ctx.fillRect(colX[i] + colW[i] - 1, listY + 3, 1, headerH - 6);
       }
-      ctx.fillText(line, 20, y);
+    });
+
+    const maxRows = Math.floor((listH - headerH - 4) / rowH);
+    const startIdx = Math.max(0, visibleLines - maxRows);
+    ctx.font = `400 13px ${UI_FONT}`;
+    for (let i = startIdx; i < visibleLines; i++) {
+      const [t, sev, cls, desc] = baseEntries[i];
+      const y = listY + headerH + 2 + (i - startIdx) * rowH;
+      if (i === visibleLines - 1) {
+        ctx.fillStyle = '#cce8ff';
+        ctx.fillRect(listX + 2, y, listW - 4, rowH - 2);
+      }
+      ctx.fillStyle = '#1a1a1a';
+      const cells = [`13/08/2018 ${t}`, sev, cls, desc];
+      cells.forEach((cell, c) => {
+        fitText(ctx, cell, colX[c] + 6, y + 15, colW[c] - 10);
+      });
     }
 
-    ctx.fillStyle = '#1d242e';
-    ctx.fillRect(0, h - 28, w, 28);
-    ctx.fillStyle = '#7e8a98';
-    ctx.font = '500 11px "IBM Plex Mono", monospace';
-    ctx.fillText(
-      `LOG STREAM: LIVE   |   HASEHKHH ORDERS: ${state.dispatchedCount}/3   |   ${state.istTime}`,
-      18,
-      h - 10,
-    );
+    // Status bar
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(0, h - 22, w, 22);
+    ctx.fillStyle = '#d7d7d7';
+    ctx.fillRect(0, h - 22, w, 1);
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = `400 12px ${UI_FONT}`;
+    ctx.fillText(`${visibleLines} event(s)`, 8, h - 7);
+    ctx.textAlign = 'right';
+    ctx.fillText(state.istTime.replace(' IST', ''), w - 8, h - 7);
+    ctx.textAlign = 'left';
 
     tex.needsUpdate = true;
   };
@@ -347,8 +567,10 @@ function createSecondaryAuditScreen(maxAniso: number): {
 }
 
 /**
- * High-DPI Matte Bone Paper Dot-Matrix Wire Confirmation Slip (512x768)
- * Leading curl edge displays: MT103 DISPATCH // ALM TRADING LTD // HANG SENG HK // 3 ORDERS
+ * Alliance Access message printout on continuous tractor-feed paper (512x768).
+ * The slip mesh maps ~98mm width to 512px and ~88mm length to ~691px, so content is drawn in a
+ * logical 512x512 space stretched 1.5x vertically to read with correct proportions on the paper.
+ * The top of the canvas emerges from the printer first.
  */
 function createPaperSlipTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 512;
@@ -373,62 +595,63 @@ function createPaperSlipTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#b4ab9a';
   for (let y = 26; y < h - 16; y += 34) {
     ctx.beginPath();
-    ctx.arc(18, y, 5, 0, Math.PI * 2);
+    ctx.arc(14, y, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(w - 18, y, 5, 0, Math.PI * 2);
+    ctx.arc(w - 14, y, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.fillStyle = '#202328';
-  ctx.font = '700 24px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('THE COSMOS CO-OP BANK LTD', w / 2, 66);
-  ctx.font = '600 17px "IBM Plex Mono", monospace';
-  ctx.fillText('TREASURY / SWIFT TERM TR-04 · PUNE', w / 2, 96);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#363b42';
-  ctx.font = '600 16px "IBM Plex Mono", monospace';
-  ctx.fillText('==========================================', 42, 128);
-
-  // Hero Macro Readout (positioned on the front curling portion so CAM_02 sees it crisply!)
-  ctx.fillStyle = '#181b20';
-  ctx.font = '700 24px "IBM Plex Mono", monospace';
-  ctx.fillText('MT103 DISPATCH CONFIRM', 46, 170);
-
-  ctx.fillStyle = '#a82218';
-  ctx.font = '700 21px "IBM Plex Mono", monospace';
-  ctx.fillText('ALM TRADING LIMITED', 46, 208);
-
-  ctx.fillStyle = '#1e2228';
-  ctx.font = '700 19px "IBM Plex Mono", monospace';
-  ctx.fillText('HANG SENG HK // 3 ORDERS', 46, 242);
-  ctx.fillText('CUMULATIVE : INR 13.92 CR', 46, 276);
-
-  ctx.fillStyle = '#40454c';
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
-  ctx.fillText('------------------------------------------', 42, 310);
-
+  const amount = formatInrFromCrore(BASE_WIRE_ORDERS[0].amountCrore);
   const lines = [
-    'DATE : 13-AUG-2018  09:14 IST',
-    'BIC  : HASEHKHHXXX (HONG KONG)',
-    'AUTH : HSM-04 PKI TOKEN',
-    '------------------------------------------',
-    '01/03  COSB18081300419   4.64 CR  ACK',
-    '02/03  COSB18081300420   4.64 CR  ACK',
-    '03/03  COSB18081300421   4.64 CR  ACK',
-    '------------------------------------------',
-    'TOTAL DEBIT  :  INR 13.92 CR',
-    'STATUS       :  FIN SENT // ACK',
-    'DUAL CHECKER :  [BYPASSED]',
-    '==========================================',
+    'Alliance Access          Message Printout          Page 1',
+    'Instance Type and Transmission',
+    '  Notification (Transmission) of Original sent to SWIFT (ACK)',
+    '  Network Delivery Status   : Network Ack',
+    '  Priority/Delivery         : Normal',
+    `  Message Input Reference   : 0914 180813COSBINBBAXXX0419${MT103_ISNS[0]}`,
+    '--------------------- Message Header ---------------------',
+    'Swift Input : FIN 103 Single Customer Credt Transfer',
+    'Sender      : COSBINBBXXX',
+    '              THE COSMOS CO-OPERATIVE BANK LTD',
+    '              PUNE IN',
+    'Receiver    : HASEHKHHXXX',
+    '              HANG SENG BANK LTD',
+    '              HONG KONG HK',
+    '---------------------- Message Text ----------------------',
+    ":20: Sender's Reference",
+    `     ${MT103_REFS[0]}`,
+    ':23B: Bank Operation Code',
+    '     CRED',
+    ':32A: Value Date/Currency/Interbank Settled Amount',
+    '     Date     : 13 August 2018',
+    '     Currency : INR (INDIAN RUPEE)',
+    `     Amount   : ${amount}`,
+    ':50K: Ordering Customer',
+    `     ${ORDERING_ACCOUNT}`,
+    '     THE COSMOS CO-OPERATIVE BANK LTD',
+    '     PUNE 411007 IN',
+    ':59: Beneficiary Customer',
+    `     ${BENEFICIARY_ACCOUNT}`,
+    '     ALM TRADING LIMITED',
+    '     HONG KONG',
+    ':71A: Details of Charges',
+    '     OUR',
+    '--------------------- Message Trailer --------------------',
+    '{CHK:3A5F0C21B9E4}',
+    'PKI Signature: MAC-Equivalent',
   ];
-  ctx.fillStyle = '#252930';
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
+
+  ctx.save();
+  ctx.scale(1, 1.5);
+  ctx.fillStyle = '#25272b';
+  ctx.font = `400 11px ${MONO_FONT}`;
+  const left = 30;
+  const maxW = w - left * 2;
   lines.forEach((ln, idx) => {
-    ctx.fillText(ln, 44, 344 + idx * 32);
+    fitText(ctx, ln, left, 16 + idx * 12.4, maxW);
   });
+  ctx.restore();
 
   return finalizeTex(canvas, true, maxAniso);
 }
@@ -467,7 +690,7 @@ function createClockDialTexture(maxAniso: number): THREE.CanvasTexture {
   }
 
   ctx.fillStyle = '#181b20';
-  ctx.font = '700 38px "Plus Jakarta Sans", sans-serif';
+  ctx.font = `700 38px Arial, Helvetica, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let n = 1; n <= 12; n++) {
@@ -476,16 +699,16 @@ function createClockDialTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillText(String(n), cx + Math.cos(a) * r, cy + Math.sin(a) * r);
   }
 
-  ctx.fillStyle = '#4f555f';
-  ctx.font = '600 15px "IBM Plex Mono", monospace';
-  ctx.fillText('AJANTA QUARTZ', cx, cy - 66);
-  ctx.font = '500 12px "IBM Plex Mono", monospace';
-  ctx.fillText('IST · PUNE', cx, cy + 74);
+  ctx.fillStyle = '#3d424a';
+  ctx.font = `700 22px Arial, Helvetica, sans-serif`;
+  ctx.fillText('AJANTA', cx, cy - 72);
+  ctx.font = `400 13px Arial, Helvetica, sans-serif`;
+  ctx.fillText('QUARTZ', cx, cy - 50);
 
   return finalizeTex(c, true, maxAniso);
 }
 
-/** Acrylic Wall Placard: TREASURY & FOREX // RESTRICTED ACCESS — SWIFT TERMINAL */
+/** Wall sign: TREASURY & FOREX / AUTHORISED PERSONNEL ONLY */
 function createWallPlacardTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 768;
   const h = 256;
@@ -494,32 +717,27 @@ function createWallPlacardTexture(maxAniso: number): THREE.CanvasTexture {
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#19202a';
+  ctx.fillStyle = '#1d2a44';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = '#5c6675';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.strokeStyle = '#c9ced6';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(14, 14, w - 28, h - 28);
 
-  ctx.fillStyle = '#b42b21';
-  ctx.fillRect(26, 26, 8, h - 52);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f2f3f5';
+  ctx.font = `700 54px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'TREASURY & FOREX', w / 2, 116, w - 80);
 
-  ctx.fillStyle = '#dce2ea';
-  ctx.font = '700 32px "IBM Plex Mono", monospace';
-  ctx.fillText('TREASURY & FOREX', 58, 92);
-
-  ctx.fillStyle = '#9aa5b5';
-  ctx.font = '600 21px "IBM Plex Mono", monospace';
-  ctx.fillText('RESTRICTED ACCESS — SWIFT TERMINAL', 58, 140);
-
-  ctx.fillStyle = '#6f7b8c';
-  ctx.font = '500 15px "IBM Plex Mono", monospace';
-  ctx.fillText('DUAL-CONTROL HSM AUTHORIZATION MANDATORY  |  CABIN TR-04', 58, 194);
+  ctx.fillStyle = '#d4d9e1';
+  ctx.font = `400 28px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'AUTHORISED PERSONNEL ONLY', w / 2, 176, w - 80);
+  ctx.textAlign = 'left';
 
   return finalizeTex(c, true, maxAniso);
 }
 
-/** Manila Kraft Register File Cover: FOREX / SWIFT LOG */
+/** Manila kraft file cover with printed label and handwritten entries (outward SWIFT register). */
 function createKraftFolderTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 512;
   const h = 640;
@@ -539,40 +757,65 @@ function createKraftFolderTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillRect(x, y, 3, 1);
   }
 
-  ctx.fillStyle = '#3a332a';
-  ctx.fillRect(0, 0, 44, h);
+  // Cloth spine strip
+  ctx.fillStyle = '#4a3f33';
+  ctx.fillRect(0, 0, 40, h);
 
-  ctx.fillStyle = '#ddd4c2';
-  ctx.fillRect(92, 130, 356, 224);
-  ctx.strokeStyle = '#3a352d';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(98, 136, 344, 212);
-
-  ctx.fillStyle = '#1b1d20';
-  ctx.font = '700 28px "IBM Plex Mono", monospace';
-  ctx.fillText('FOREX / SWIFT LOG', 124, 198);
-
-  ctx.fillStyle = '#3e4249';
-  ctx.font = '600 17px "IBM Plex Mono", monospace';
-  ctx.fillText('MT103 DISPATCH REGISTER', 124, 238);
-  ctx.fillText('TERM TR-04 · PUNE HQ', 124, 272);
-
-  ctx.save();
-  ctx.translate(310, 315);
-  ctx.rotate(-0.12);
-  ctx.strokeStyle = 'rgba(168,36,28,0.78)';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(-92, -20, 184, 38);
-  ctx.fillStyle = 'rgba(168,36,28,0.82)';
-  ctx.font = '700 16px "IBM Plex Mono", monospace';
+  // Printed file-cover heading
+  ctx.fillStyle = '#2b2620';
   ctx.textAlign = 'center';
-  ctx.fillText('CONFIDENTIAL', 0, 5);
-  ctx.restore();
+  ctx.font = `700 20px "Times New Roman", Times, serif`;
+  fitText(ctx, 'THE COSMOS CO-OPERATIVE BANK LTD.', 276, 82, 420);
+  ctx.font = `400 15px "Times New Roman", Times, serif`;
+  ctx.fillText('(Multi-State Scheduled Bank)', 276, 104);
+  ctx.textAlign = 'left';
+
+  // Printed label fields with ruled lines
+  const fields = ['Department', 'File No.', 'Subject', 'From', 'To'];
+  const hand = [
+    'Treasury / Forex',
+    'TRY/SWIFT/18-19/07',
+    'SWIFT Outward Msg Register',
+    '01/04/2018',
+    '',
+  ];
+  ctx.font = `400 16px "Times New Roman", Times, serif`;
+  fields.forEach((f, i) => {
+    const y = 176 + i * 52;
+    ctx.fillStyle = '#2b2620';
+    ctx.fillText(`${f} :`, 70, y);
+    ctx.strokeStyle = 'rgba(43,38,32,0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(170, y + 4);
+    ctx.lineTo(462, y + 4);
+    ctx.stroke();
+  });
+
+  // Blue ball-pen handwriting
+  ctx.fillStyle = 'rgba(28,48,120,0.9)';
+  ctx.font = `400 21px "Segoe Print", "Ink Free", "Bradley Hand", "Comic Sans MS", cursive`;
+  hand.forEach((t, i) => {
+    if (!t) return;
+    const y = 176 + i * 52;
+    ctx.save();
+    ctx.translate(176, y - 2);
+    ctx.rotate(-0.02 + (deterministicHash(i * 3.3) - 0.5) * 0.02);
+    fitText(ctx, t, 0, 0, 284);
+    ctx.restore();
+  });
+
+  // Faint ring stain from a tea cup
+  ctx.strokeStyle = 'rgba(92,64,34,0.16)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(392, 520, 44, 0.3, Math.PI * 1.85);
+  ctx.stroke();
 
   return finalizeTex(c, true, maxAniso);
 }
 
-/** Desk Nameplate: SWIFT TERMINAL TR-04 */
+/** Desk nameplate (designation plate, no personal name) */
 function createDeskNameplateTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 512;
   const h = 128;
@@ -587,19 +830,19 @@ function createDeskNameplateTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.lineWidth = 6;
   ctx.strokeRect(6, 6, w - 12, h - 12);
 
-  ctx.fillStyle = '#dfd6c2';
-  ctx.font = '700 28px "IBM Plex Mono", monospace';
+  ctx.fillStyle = '#e2d9c4';
+  ctx.font = `700 34px Arial, Helvetica, sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText('SWIFT TERMINAL TR-04', w / 2, 58);
+  fitText(ctx, 'MANAGER', w / 2, 58, w - 48);
 
-  ctx.fillStyle = '#b49a60';
-  ctx.font = '600 16px "IBM Plex Mono", monospace';
-  ctx.fillText('TREASURY & FOREX OPS · PUNE', w / 2, 94);
+  ctx.fillStyle = '#c0a76c';
+  ctx.font = `400 20px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'Treasury & Forex Back Office', w / 2, 94, w - 48);
 
   return finalizeTex(c, true, maxAniso);
 }
 
-/** Physical USB HSM Token Top Engraving */
+/** USB PKI token top label (SafeNet eToken 5110), printed along the token's length */
 function createUsbTokenTopTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 256;
   const h = 512;
@@ -611,27 +854,26 @@ function createUsbTokenTopTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#20242c';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = '#3b424f';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(18, 24, w - 36, h - 48);
-
-  ctx.fillStyle = '#c8cfd8';
-  ctx.font = '700 28px "IBM Plex Mono", monospace';
+  // Text runs along the long axis, as printed on the real token
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
-  ctx.fillText('SWIFT PKI', w / 2, 165);
-
-  ctx.fillStyle = '#8b95a4';
-  ctx.font = '600 22px "IBM Plex Mono", monospace';
-  ctx.fillText('HSM-04', w / 2, 210);
-
-  ctx.fillStyle = '#606978';
-  ctx.font = '500 14px "IBM Plex Mono", monospace';
-  ctx.fillText('SAFE-NET // FIPS 140-2', w / 2, 340);
+  ctx.fillStyle = '#d6dbe2';
+  ctx.font = `700 64px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'SafeNet', 0, -6, 380);
+  ctx.fillStyle = '#9aa3b0';
+  ctx.font = `400 34px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'eToken 5110', 0, 44, 380);
+  ctx.fillStyle = '#6c7482';
+  ctx.font = `400 22px Arial, Helvetica, sans-serif`;
+  fitText(ctx, 'S/N 0284A1F6', 0, 92, 380);
+  ctx.restore();
 
   return finalizeTex(c, true, maxAniso);
 }
 
-/** Cisco/Avaya Desk Phone Monochrome LCD */
+/** Cisco IP phone (79xx-series) greyscale LCD: header, line keys on the right, softkeys */
 function createPhoneLcdTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 384;
   const h = 192;
@@ -640,21 +882,61 @@ function createPhoneLcdTexture(maxAniso: number): THREE.CanvasTexture {
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#4c5e63';
+  ctx.fillStyle = '#b9c6c4';
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#3a4a4e';
-  ctx.fillRect(0, 0, w, 40);
 
-  ctx.fillStyle = '#c9dad6';
-  ctx.font = '700 22px "IBM Plex Mono", monospace';
-  ctx.fillText('09:14  MON 13 AUG', 18, 28);
+  // Header: time/date left, own extension right
+  ctx.fillStyle = '#3d4a4c';
+  ctx.fillRect(0, 0, w, 30);
+  ctx.fillStyle = '#e6eeec';
+  ctx.font = `700 17px Arial, Helvetica, sans-serif`;
+  ctx.fillText('09:14  13/08/18', 10, 21);
+  ctx.textAlign = 'right';
+  ctx.fillText('4402', w - 10, 21);
+  ctx.textAlign = 'left';
 
-  ctx.fillStyle = '#182224';
-  ctx.font = '700 24px "IBM Plex Mono", monospace';
-  ctx.fillText('EXT 4402 · TREASURY', 18, 86);
-  ctx.font = '600 18px "IBM Plex Mono", monospace';
-  ctx.fillText('LINE 1: SWIFT DESK', 18, 124);
-  ctx.fillText('LINE 2: FOREX HOTLINE', 18, 156);
+  // Line / speed-dial labels aligned to the hardware buttons on the right edge
+  const lines = ['4402', 'Treasury', 'Forex Desk'];
+  ctx.font = `400 17px Arial, Helvetica, sans-serif`;
+  lines.forEach((ln, i) => {
+    const y = 56 + i * 28;
+    ctx.fillStyle = '#1c2526';
+    ctx.textAlign = 'right';
+    ctx.fillText(ln, w - 34, y);
+    ctx.textAlign = 'left';
+    // Simple handset / speed-dial glyph
+    ctx.strokeStyle = '#1c2526';
+    ctx.lineWidth = 2;
+    if (i === 0) {
+      ctx.beginPath();
+      ctx.arc(w - 18, y - 5, 7, Math.PI * 0.15, Math.PI * 0.85, true);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(w - 25, y - 12, 13, 13);
+    }
+    ctx.fillStyle = 'rgba(28,37,38,0.22)';
+    ctx.fillRect(w * 0.45, y + 8, w * 0.55 - 6, 1);
+  });
+
+  ctx.fillStyle = '#1c2526';
+  ctx.font = `400 14px Arial, Helvetica, sans-serif`;
+  ctx.fillText('Your current options', 10, 140);
+
+  // Softkey row
+  ctx.fillStyle = '#3d4a4c';
+  ctx.fillRect(0, h - 30, w, 30);
+  ctx.fillStyle = '#e6eeec';
+  ctx.font = `400 15px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'center';
+  ['Redial', 'NewCall', 'CFwdALL', 'more'].forEach((k, i) => {
+    ctx.fillText(k, (w / 4) * (i + 0.5), h - 10);
+    if (i > 0) {
+      ctx.fillStyle = '#8a9798';
+      ctx.fillRect((w / 4) * i, h - 26, 1, 22);
+      ctx.fillStyle = '#e6eeec';
+    }
+  });
+  ctx.textAlign = 'left';
 
   return finalizeTex(c, true, maxAniso);
 }

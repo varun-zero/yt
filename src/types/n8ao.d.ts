@@ -34,4 +34,13 @@ declare module 'n8ao' {
     setSize(width: number, height: number): void;
     dispose(): void;
   }
+
+  /** three/examples EffectComposer variant (used by Scene 01). */
+  export class N8AOPass {
+    constructor(scene: THREE.Scene, camera: THREE.Camera, width?: number, height?: number);
+    configuration: N8AOConfiguration;
+    enabled: boolean;
+    setSize(width: number, height: number): void;
+    dispose(): void;
+  }
 }

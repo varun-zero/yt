@@ -121,8 +121,8 @@ export async function loadSc02ExternalPbrAssets(
   let envMap: THREE.Texture | null = null;
   const hdrLoader = new HDRLoader();
   for (const hdrPath of [
+    '/assets/hdri/concrete_tunnel_2k.hdr', // photoreal: enclosed cabin reflects an interior, not an open city
     '/assets/hdri/modern_buildings_night_2k.hdr',
-    '/assets/hdri/concrete_tunnel_2k.hdr',
     '/assets/pbr/studio_night.hdr',
   ]) {
     try {

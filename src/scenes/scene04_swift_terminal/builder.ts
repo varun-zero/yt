@@ -152,9 +152,10 @@ export function createSc04MaterialPalette(textures: Sc04Textures): Sc04MaterialP
     metalness: 0.08,
   });
 
+  // Photoreal pass: 2018 dot-matrix/receipt printers ship in warm putty-grey textured ABS
   const printerHousing = new THREE.MeshStandardMaterial({
-    color: '#4b4e54',
-    roughness: 0.62,
+    color: '#5d5b57',
+    roughness: 0.56,
     metalness: 0.08,
   });
 
