@@ -18,9 +18,9 @@ const COLS = 44;
 const pad = (s: string, n: number) => (s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length));
 const ROWS = [
   pad('UN PANEL OF EXPERTS', 20) + pad('S/2019/171', 13) + pad('05 MAR 2019', 11),
-  pad('US DHS TREASURY FBI', 20) + pad('TA18-275A', 13) + pad('02 OCT 2018', 11),
+  pad('US-CERT / CISA', 20) + pad('TA18-275A', 13) + pad('02 OCT 2018', 11),
   pad('PUNE POLICE CYBER', 20) + pad('CHARGESHEET', 13) + pad('DEC 2018', 11),
-  pad('PUNE MAGISTRATE CT', 20) + pad('11 CONVICTED', 13) + pad('15 APR 2023', 11),
+  pad('PUNE SPECIAL COURT', 20) + pad('11 CONVICTED', 13) + pad('21 APR 2023', 11),
 ];
 const ROW_START = [14, 46, 78, 110];
 const FLIP_FRAMES = 1.25;

@@ -7,11 +7,15 @@ import {
   resolveSc05ShotId,
 } from './timeline';
 
-test('Scene 05 registers all 10 forensic desk shots and resolves aliases cleanly', () => {
-  assert.equal(SC05_SHOTS.length, 10);
+test('Scene 05 registers all 11 forensic desk shots and resolves aliases cleanly', () => {
+  assert.equal(SC05_SHOTS.length, 11);
   assert.equal(resolveSc05ShotId('shot_01_map_spread'), 'shot_01_map_spread');
   assert.equal(resolveSc05ShotId('shot_06_ar_macro'), 'shot_06_ar_macro');
   assert.equal(resolveSc05ShotId('08'), 'shot_08_un_p51_macro');
+  assert.equal(resolveSc05ShotId('shot_11_blood_map'), 'shot_11_blood_map');
+  assert.equal(resolveSc05ShotId('blood_map'), 'shot_11_blood_map');
+  assert.equal(resolveSc05ShotId('cold_open_map'), 'shot_11_blood_map');
+  assert.equal(resolveSc05ShotId('11'), 'shot_11_blood_map');
   assert.equal(resolveSc05ShotId(undefined), 'shot_01_map_spread');
 });
 
@@ -41,6 +45,32 @@ test('shot_01_map_spread follows exact Cold Open order: India -> Canada -> UK ->
   assert.equal(f265.activeCount, 28);
 });
 
+test('shot_11_blood_map matches exact Cold Open frame windows (f001-f288)', () => {
+  const f30 = evaluateSc05State('shot_11_blood_map', 30).mapSpread;
+  assert.ok(f30.india > 0.7 && f30.canada === 0 && f30.uk === 0);
+  assert.equal(f30.activeCount, 1);
+
+  const f75 = evaluateSc05State('shot_11_blood_map', 75).mapSpread;
+  assert.ok(f75.india === 1 && f75.canada > 0.7 && f75.uk === 0);
+  assert.equal(f75.activeCount, 2);
+
+  const f105 = evaluateSc05State('shot_11_blood_map', 105).mapSpread;
+  assert.ok(f105.canada === 1 && f105.uk > 0.6 && f105.russia === 0);
+  assert.equal(f105.activeCount, 3);
+
+  const f145 = evaluateSc05State('shot_11_blood_map', 145).mapSpread;
+  assert.ok(f145.uk === 1 && f145.russia > 0.7 && f145.hongKong === 0);
+  assert.equal(f145.activeCount, 4);
+
+  const f178 = evaluateSc05State('shot_11_blood_map', 178).mapSpread;
+  assert.ok(f178.russia === 1 && f178.hongKong > 0.7 && f178.wave1 === 0);
+  assert.equal(f178.activeCount, 5);
+
+  const f262 = evaluateSc05State('shot_11_blood_map', 262).mapSpread;
+  assert.ok(f262.wave1 === 1 && f262.wave2 === 1 && f262.wave3 === 1);
+  assert.equal(f262.activeCount, 28);
+});
+
 test('Document macro highlights, rack focus, and epilogue lamp dim evaluate deterministically', () => {
   const arStart = evaluateSc05State('shot_06_ar_macro', 1);
   const arMid = evaluateSc05State('shot_06_ar_macro', 120);
@@ -60,7 +90,7 @@ test('Document macro highlights, rack focus, and epilogue lamp dim evaluate dete
   assert.ok(verdictEnd.lampIntensityMul <= 0.15);
 });
 
-test('All 10 shots produce finite above-table camera poses with valid optical DoF parameters', () => {
+test('All 11 shots produce finite above-table camera poses with valid optical DoF parameters', () => {
   for (const shot of SC05_SHOTS) {
     for (const f of [1, Math.round(shot.totalFrames * 0.5), shot.totalFrames]) {
       const pose = evaluateSc05CameraPose(shot.id, f);

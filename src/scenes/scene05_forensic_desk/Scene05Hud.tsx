@@ -63,7 +63,7 @@ export function Scene05Hud({
               {activeMeta.lensMm}MM · {activeMeta.aperture}
             </div>
           </div>
-          {frameState.shotId === 'shot_01_map_spread' && (
+          {(frameState.shotId === 'shot_01_map_spread' || frameState.shotId === 'shot_11_blood_map') && (
             <div>
               <div className="text-[9px] tracking-[0.18em] text-[#6d7480] uppercase">EXPOSURE</div>
               <div className="mt-0.5 text-[#d92b21] font-medium">{frameState.mapSpread.activeRegionLabel}</div>
@@ -96,7 +96,7 @@ export function Scene05Hud({
               {activeMeta.shortLabel}
             </div>
           </div>
-          {frameState.shotId === 'shot_01_map_spread' && (
+          {(frameState.shotId === 'shot_01_map_spread' || frameState.shotId === 'shot_11_blood_map') && (
             <div>
               <div className="font-telemetry text-[9px] tracking-[0.18em] text-[#6d7480] uppercase">Jurisdictions</div>
               <div data-testid="sc05-map-region" className="mt-0.5 font-telemetry text-xs tracking-[0.08em] text-[#d92b21]">

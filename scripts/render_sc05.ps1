@@ -5,7 +5,8 @@ $shots = @(
   @{ id = 'shot_03_title_card'; n = 192 }, @{ id = 'shot_04_cosmos_photo'; n = 192 },
   @{ id = 'shot_05_atm_ledger'; n = 192 }, @{ id = 'shot_06_ar_macro'; n = 192 },
   @{ id = 'shot_07_mules_dossier'; n = 192 }, @{ id = 'shot_08_un_p51_macro'; n = 192 },
-  @{ id = 'shot_09_four_records'; n = 192 }, @{ id = 'shot_10_verdict'; n = 192 }
+  @{ id = 'shot_09_four_records'; n = 192 }, @{ id = 'shot_10_verdict'; n = 192 },
+  @{ id = 'shot_11_blood_map'; n = 288 }
 )
 foreach ($s in $shots) {
   Get-Process chrome-headless-shell -ea 0 | ? { $_.Path -match 'ms-playwright' } | Stop-Process -Force

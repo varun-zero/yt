@@ -1,459 +1,828 @@
+// ============================================================================
+// Episode 1 — Scene 05 Shot 07 (shot_07_mules_dossier · Act 4: ATM Cash Mules)
+// 16-Channel International ATM CCTV Multiview -> Full-Screen CH16 ATM MUMBAI
+//
+// Photorealistic 100% Zero-Human Upgrade:
+//   - Reuses Scene 02's EXACT high-poly beveled NCR SelfServ 22 / SE Cash ATM
+//     and tight Indian ATM vestibule (ACP kiosk surround, dual-layer tilted
+//     15" optical display + 8 stainless softkeys, scratched brushed-steel MEEI
+//     card throat + cloned magstripe card, hooded 16-key metallic EPP keypad,
+//     motorized brushed-steel cash shutter + 20-sheet banknote stack,
+//     36-segment dynamically curling thermal receipt, perforated stainless
+//     dustbin with crumpled slips, Split AC with 24°C LED, 2kg fire
+//     extinguisher, MCB box, granite dado skirting, vitrified 60cm tiles,
+//     and frosted PUSH/PULL glass door).
+//   - Real Astronomically Accurate Time-of-Day Lighting for Saturday,
+//     August 11, 2018 at 15:14 IST (09:44 UTC) across all 16 time zones:
+//       * Pre-Dawn Blue Hour (Toronto 05:44 EDT)
+//       * Crisp European Morning / Midday Daylight (London, Madrid, Warsaw,
+//         Frankfurt, Moscow, Istanbul 10:44-12:44)
+//       * Harsh Desert Midday Sun (Riyadh 12:44, Dubai 13:44)
+//       * Overcast August Monsoon Afternoon (Mumbai 15:14 IST)
+//       * Golden Hour / Sunset (Bangkok, Jakarta, Hong Kong, Singapore, Manila)
+//       * Twilight / Early Night (Tokyo 18:44 JST)
+//   - Authentic 2018 Hikvision / CP Plus 720p HD-TVI display-referred CCTV
+//     shader matching Scene 02's CAM_04 + Act 4 documentary lower-third.
+// ============================================================================
+
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import type { Sc05CameraPose } from './timeline';
 import type { Sc05Textures } from './textures';
-import type { Sc05Stage } from './stages';
-import { loadPbrSet } from './pbrAssets';
+import { Bag, makeCaption, type Sc05Stage } from './stages';
+import { applyPhotorealPass } from '../shared/photorealPass';
+import {
+  ATM_ANCHOR,
+  evaluateSc02State,
+  type Sc02FrameState,
+} from '../scene02_atm_vestibule/timeline';
+import { createSc02Textures } from '../scene02_atm_vestibule/textures';
+import {
+  loadSc02ExternalPbrAssets,
+  type Sc02ExternalPbrAssets,
+} from '../scene02_atm_vestibule/pbrAssets';
+import {
+  buildAtmVolumetricLightPool,
+  buildClonedDebitCard,
+  buildRecessedAtmTerminal,
+  buildVestibuleSet,
+  createSc02MaterialPalette,
+} from '../scene02_atm_vestibule/builder';
 
-/**
- * Shot 07: 16-channel ATM CCTV DVR multiview across 16 cities where fraudulent withdrawals
- * occurred on Saturday 11 Aug 2018 (15:00-17:13 IST), switching at f150 to full-screen CH16 MUMBAI.
- *
- * Upgraded look-dev:
- *  - Multi-part silhouetted hooded human figure (tapered jacket torso, hood cowl, articulated upper/lower
- *    arms with bent elbows reaching toward PIN pad & cash dispenser, trousered legs, shoes, sling bag) —
- *    100% anonymous (zero faces), no bowling-pin capsule.
- *  - Detailed ATM vestibule: tiled floor + wear mat, composite Diebold/NCR-style ATM with backlit marquee,
- *    illuminated ATM UI screen canvas, recessed stainless PIN shield, green glowing MEEI card slot,
- *    dispensing cash shutter, split AC unit + conduit, framed notice poster, glass entrance door with
- *    frosted safety band & chrome pull bar, stainless waste bin with receipt slips.
- *  - Authentic per-city visual variety (wall tones, marquee colors, white-balance casts, transaction phases)
- *    and realistic 2018 H.264 DVR shader (subtle barrel fisheye, scanlines, blinking REC, clean OSD).
- */
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / Math.max(1e-6, b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+type DomeAngle = 'dome_left' | 'dome_right' | 'dome_tight';
+type SolarPhase =
+  | 'predawn'           // ~05:44 AM (Toronto): deep blue-hour dawn + streetlamps
+  | 'morning_daylight'  // ~10:44-11:44 AM (London, Madrid, Warsaw, Frankfurt): crisp bright daylight
+  | 'midday_daylight'   // ~12:44 PM (Moscow, Istanbul): bright high neutral daylight
+  | 'desert_midday'     // ~12:44-13:44 PM (Riyadh, Dubai): blazing warm-white sun glare
+  | 'monsoon_afternoon' // ~15:14 PM IST (Mumbai, Aug 11): bright cool overcast monsoon afternoon
+  | 'golden_hour'       // ~16:44-17:44 PM (Bangkok, Jakarta, Hong Kong, Singapore): warm low amber sun
+  | 'sunset_dusk'       // ~17:44 PM (Manila, near 18:22 sunset): deep orange sunset dusk
+  | 'twilight_night';   // ~18:44 PM (Tokyo, past 18:35 sunset): indigo twilight + warm streetlamps
+
+interface SolarLightingSpec {
+  ambientCol: string;
+  ambientInt: number;
+  hemiSkyCol: string;
+  hemiGroundCol: string;
+  hemiInt: number;
+  trofferInt: number;
+  extKeyCol: string;
+  extKeyInt: number;
+  extKeyPos: [number, number, number];
+  extKeyTarget: [number, number, number];
+  doorBounceCol: string;
+  doorBounceInt: number;
+  giFloorCol: string;
+  giFloorInt: number;
+  doorGlassEmissive: string;
+  doorGlassEmissiveInt: number;
+  streetBackdropCol: string;
+  streetBackdropEmissive: string;
+  streetBackdropEmissiveInt: number;
+  streetGroundCol: string;
+  showNightLamps: boolean;
+  headlightMul: number;
+  fogCol: string;
+  envIntensity: number;
+}
+
+const SOLAR_SPECS: Record<SolarPhase, SolarLightingSpec> = {
+  predawn: {
+    ambientCol: '#09101c',
+    ambientInt: 0.06,
+    hemiSkyCol: '#243a62',
+    hemiGroundCol: '#0a0b0e',
+    hemiInt: 0.14,
+    trofferInt: 7.4,
+    extKeyCol: '#6e8ec4',
+    extKeyInt: 7.8,
+    extKeyPos: [0.50, 1.95, -1.64],
+    extKeyTarget: [-0.46, 0.45, 0.12],
+    doorBounceCol: '#708eb8',
+    doorBounceInt: 0.55,
+    giFloorCol: '#788ca8',
+    giFloorInt: 0.28,
+    doorGlassEmissive: '#3e5c8e',
+    doorGlassEmissiveInt: 0.52,
+    streetBackdropCol: '#0d1628',
+    streetBackdropEmissive: '#162440',
+    streetBackdropEmissiveInt: 0.45,
+    streetGroundCol: '#131924',
+    showNightLamps: true,
+    headlightMul: 1.0,
+    fogCol: '#070a12',
+    envIntensity: 0.24,
+  },
+  morning_daylight: {
+    ambientCol: '#283444',
+    ambientInt: 0.26,
+    hemiSkyCol: '#b6d0ec',
+    hemiGroundCol: '#40444a',
+    hemiInt: 0.62,
+    trofferInt: 6.2,
+    extKeyCol: '#e4f0ff',
+    extKeyInt: 24.0,
+    extKeyPos: [0.58, 2.25, -1.58],
+    extKeyTarget: [-0.42, 0.40, 0.18],
+    doorBounceCol: '#cfe2f8',
+    doorBounceInt: 1.55,
+    giFloorCol: '#b8c8da',
+    giFloorInt: 0.72,
+    doorGlassEmissive: '#cde0f5',
+    doorGlassEmissiveInt: 1.35,
+    streetBackdropCol: '#9eb6ce',
+    streetBackdropEmissive: '#b4cce4',
+    streetBackdropEmissiveInt: 1.15,
+    streetGroundCol: '#58606a',
+    showNightLamps: false,
+    headlightMul: 0.0,
+    fogCol: '#18202a',
+    envIntensity: 0.42,
+  },
+  midday_daylight: {
+    ambientCol: '#303844',
+    ambientInt: 0.30,
+    hemiSkyCol: '#cde0f4',
+    hemiGroundCol: '#484848',
+    hemiInt: 0.72,
+    trofferInt: 5.8,
+    extKeyCol: '#f5f8ff',
+    extKeyInt: 28.0,
+    extKeyPos: [0.46, 2.42, -1.54],
+    extKeyTarget: [-0.40, 0.34, 0.14],
+    doorBounceCol: '#e4eef8',
+    doorBounceInt: 1.75,
+    giFloorCol: '#ccd6e0',
+    giFloorInt: 0.82,
+    doorGlassEmissive: '#e0ecfa',
+    doorGlassEmissiveInt: 1.50,
+    streetBackdropCol: '#b8cadc',
+    streetBackdropEmissive: '#cce0f2',
+    streetBackdropEmissiveInt: 1.30,
+    streetGroundCol: '#666b72',
+    showNightLamps: false,
+    headlightMul: 0.0,
+    fogCol: '#1c222a',
+    envIntensity: 0.48,
+  },
+  desert_midday: {
+    ambientCol: '#3c362c',
+    ambientInt: 0.34,
+    hemiSkyCol: '#fff0d4',
+    hemiGroundCol: '#5c5042',
+    hemiInt: 0.80,
+    trofferInt: 5.4,
+    extKeyCol: '#fff0d2',
+    extKeyInt: 34.0,
+    extKeyPos: [0.42, 2.45, -1.52],
+    extKeyTarget: [-0.38, 0.30, 0.12],
+    doorBounceCol: '#ffe6be',
+    doorBounceInt: 2.05,
+    giFloorCol: '#e0cfa8',
+    giFloorInt: 0.92,
+    doorGlassEmissive: '#fff0d4',
+    doorGlassEmissiveInt: 1.65,
+    streetBackdropCol: '#d6c8b0',
+    streetBackdropEmissive: '#eee0c4',
+    streetBackdropEmissiveInt: 1.45,
+    streetGroundCol: '#7a7062',
+    showNightLamps: false,
+    headlightMul: 0.0,
+    fogCol: '#24201a',
+    envIntensity: 0.52,
+  },
+  monsoon_afternoon: {
+    // Saturday 15:14 IST, August 11, 2018 — Mumbai/Pune overcast monsoon mid-afternoon daylight!
+    // Soft cool-silver cloud deck outside the frosted glass door, wet street outside, interior 4400K LED troffer active.
+    ambientCol: '#242d38',
+    ambientInt: 0.24,
+    hemiSkyCol: '#b4c8dc',
+    hemiGroundCol: '#383d44',
+    hemiInt: 0.58,
+    trofferInt: 6.8,
+    extKeyCol: '#d2e2f2',
+    extKeyInt: 22.0,
+    extKeyPos: [0.50, 2.15, -1.56],
+    extKeyTarget: [-0.44, 0.44, 0.16],
+    doorBounceCol: '#bfd2e6',
+    doorBounceInt: 1.45,
+    giFloorCol: '#aebdca',
+    giFloorInt: 0.68,
+    doorGlassEmissive: '#c0d4e8',
+    doorGlassEmissiveInt: 1.25,
+    streetBackdropCol: '#8fa4b8',
+    streetBackdropEmissive: '#a2b8cc',
+    streetBackdropEmissiveInt: 1.05,
+    streetGroundCol: '#3d4652',
+    showNightLamps: false,
+    headlightMul: 0.18, // subtle daytime wet-monsoon passing vehicle reflection
+    fogCol: '#141a22',
+    envIntensity: 0.40,
+  },
+  golden_hour: {
+    ambientCol: '#2c241c',
+    ambientInt: 0.22,
+    hemiSkyCol: '#f2c48c',
+    hemiGroundCol: '#3d3024',
+    hemiInt: 0.52,
+    trofferInt: 6.4,
+    extKeyCol: '#ffb868',
+    extKeyInt: 24.0,
+    extKeyPos: [0.68, 1.56, -1.62],
+    extKeyTarget: [-0.52, 0.62, 0.22],
+    doorBounceCol: '#ffc07a',
+    doorBounceInt: 1.55,
+    giFloorCol: '#d4a674',
+    giFloorInt: 0.66,
+    doorGlassEmissive: '#f6b872',
+    doorGlassEmissiveInt: 1.18,
+    streetBackdropCol: '#9a6e46',
+    streetBackdropEmissive: '#be844c',
+    streetBackdropEmissiveInt: 0.92,
+    streetGroundCol: '#4c3e32',
+    showNightLamps: false,
+    headlightMul: 0.25,
+    fogCol: '#1c1510',
+    envIntensity: 0.36,
+  },
+  sunset_dusk: {
+    ambientCol: '#221818',
+    ambientInt: 0.16,
+    hemiSkyCol: '#d4825c',
+    hemiGroundCol: '#261d1a',
+    hemiInt: 0.36,
+    trofferInt: 7.0,
+    extKeyCol: '#ff8e42',
+    extKeyInt: 17.5,
+    extKeyPos: [0.64, 1.42, -1.62],
+    extKeyTarget: [-0.50, 0.58, 0.20],
+    doorBounceCol: '#e88e54',
+    doorBounceInt: 1.15,
+    giFloorCol: '#b87c54',
+    giFloorInt: 0.48,
+    doorGlassEmissive: '#d87a42',
+    doorGlassEmissiveInt: 0.88,
+    streetBackdropCol: '#583428',
+    streetBackdropEmissive: '#784430',
+    streetBackdropEmissiveInt: 0.65,
+    streetGroundCol: '#2a2220',
+    showNightLamps: true,
+    headlightMul: 0.65,
+    fogCol: '#140e0e',
+    envIntensity: 0.30,
+  },
+  twilight_night: {
+    ambientCol: '#090c16',
+    ambientInt: 0.055,
+    hemiSkyCol: '#1d2e4c',
+    hemiGroundCol: '#0a0908',
+    hemiInt: 0.12,
+    trofferInt: 7.6,
+    extKeyCol: '#ff9838',
+    extKeyInt: 10.6,
+    extKeyPos: [0.46, 1.90, -1.62],
+    extKeyTarget: [-0.46, 0.42, 0.14],
+    doorBounceCol: '#ffa860',
+    doorBounceInt: 0.65,
+    giFloorCol: '#b08e6e',
+    giFloorInt: 0.28,
+    doorGlassEmissive: '#82644a',
+    doorGlassEmissiveInt: 0.48,
+    streetBackdropCol: '#0b101e',
+    streetBackdropEmissive: '#10182c',
+    streetBackdropEmissiveInt: 0.28,
+    streetGroundCol: '#121620',
+    showNightLamps: true,
+    headlightMul: 1.0,
+    fogCol: '#05070d',
+    envIntensity: 0.22,
+  },
+};
 
 interface CityFeed {
+  ch: string;
   city: string;
-  utcOffMin: number;
-  seed: number;
+  tzOffsetMin: number;
+  solar: SolarPhase;
+  dome: DomeAngle;
+  kioskCol: string;
   wallCol: string;
-  trimCol: string;
-  bannerCol: string;
-  bannerLabel: string;
-  jacketCol: string;
-  mirror: number;
-  gradeTint: [number, number, number];
+  floorCol: string;
+  marqueeCol: string;
+  marqueeSubCol: string;
+  marqueeText: string;
+  marqueeSub: string;
+  trofferTint: [number, number, number];
+  frameOffset: number;
+  fovDelta: number;
+  seed: number;
+  useCosmosTopper?: boolean;
 }
 
+// 16 cities hit at 15:14 IST (09:44 UTC), Saturday August 11, 2018 — exact local time & real daylight/night phase!
 const CITIES: CityFeed[] = [
-  { city: 'TORONTO', utcOffMin: -240, seed: 1, wallCol: '#c6c9ce', trimCol: '#48505a', bannerCol: '#a62a2a', bannerLabel: 'ATM 24H', jacketCol: '#1b1f26', mirror: 1, gradeTint: [0.95, 1.0, 1.05] },
-  { city: 'LONDON', utcOffMin: 60, seed: 2, wallCol: '#cfc9be', trimCol: '#3f454e', bannerCol: '#1f4178', bannerLabel: 'CASH ZONE', jacketCol: '#242220', mirror: -1, gradeTint: [1.02, 1.0, 0.96] },
-  { city: 'MOSCOW', utcOffMin: 180, seed: 3, wallCol: '#bac4bc', trimCol: '#3d4c42', bannerCol: '#1c6943', bannerLabel: 'БАНКОМАТ', jacketCol: '#1c2320', mirror: 1, gradeTint: [0.94, 1.03, 0.96] },
-  { city: 'HONG KONG', utcOffMin: 480, seed: 4, wallCol: '#d2d4d8', trimCol: '#4d525a', bannerCol: '#b3282d', bannerLabel: 'ATM • 櫃員機', jacketCol: '#21252e', mirror: -1, gradeTint: [0.96, 1.0, 1.04] },
-  { city: 'DUBAI', utcOffMin: 240, seed: 5, wallCol: '#d6cbb8', trimCol: '#5e5140', bannerCol: '#8a2b36', bannerLabel: 'ATM 24 HRS', jacketCol: '#1d1e22', mirror: 1, gradeTint: [1.05, 0.99, 0.92] },
-  { city: 'ISTANBUL', utcOffMin: 180, seed: 6, wallCol: '#cbc2b4', trimCol: '#544a42', bannerCol: '#c44b24', bannerLabel: 'BANKAMATIK', jacketCol: '#262320', mirror: -1, gradeTint: [1.04, 0.98, 0.93] },
-  { city: 'MADRID', utcOffMin: 120, seed: 7, wallCol: '#d0c6bc', trimCol: '#4d4845', bannerCol: '#b83227', bannerLabel: 'CAJERO 24H', jacketCol: '#1e2026', mirror: 1, gradeTint: [1.03, 0.99, 0.95] },
-  { city: 'WARSAW', utcOffMin: 120, seed: 8, wallCol: '#c0c8d2', trimCol: '#414a56', bannerCol: '#23528c', bannerLabel: 'BANKOMAT', jacketCol: '#1c2028', mirror: -1, gradeTint: [0.94, 0.99, 1.06] },
-  { city: 'BANGKOK', utcOffMin: 420, seed: 9, wallCol: '#c8c4cc', trimCol: '#4d4658', bannerCol: '#56307d', bannerLabel: 'ATM 24 HR', jacketCol: '#201e26', mirror: 1, gradeTint: [0.99, 0.98, 1.04] },
-  { city: 'SINGAPORE', utcOffMin: 480, seed: 10, wallCol: '#d3d6da', trimCol: '#4a5058', bannerCol: '#be2d2d', bannerLabel: 'ATM EXPRESS', jacketCol: '#1b1d22', mirror: -1, gradeTint: [0.97, 1.01, 1.03] },
-  { city: 'JAKARTA', utcOffMin: 420, seed: 11, wallCol: '#c8cac2', trimCol: '#494e46', bannerCol: '#1e5b96', bannerLabel: 'ATM TUNAI', jacketCol: '#222420', mirror: 1, gradeTint: [0.98, 1.02, 0.96] },
-  { city: 'MANILA', utcOffMin: 480, seed: 12, wallCol: '#cac5be', trimCol: '#4a4742', bannerCol: '#244d8a', bannerLabel: '24/7 ATM', jacketCol: '#1d2129', mirror: -1, gradeTint: [1.01, 0.99, 0.97] },
-  { city: 'TOKYO', utcOffMin: 540, seed: 13, wallCol: '#cfd5d2', trimCol: '#454f4a', bannerCol: '#206b4e', bannerLabel: 'ATM 24H', jacketCol: '#191d22', mirror: 1, gradeTint: [0.95, 1.02, 1.02] },
-  { city: 'RIYADH', utcOffMin: 180, seed: 14, wallCol: '#d5cbb8', trimCol: '#584f40', bannerCol: '#1e6346', bannerLabel: 'ATM 24H', jacketCol: '#1f2024', mirror: -1, gradeTint: [1.05, 1.0, 0.93] },
-  { city: 'FRANKFURT', utcOffMin: 120, seed: 15, wallCol: '#c6cbd0', trimCol: '#444b54', bannerCol: '#26598f', bannerLabel: 'GELDAUTOMAT', jacketCol: '#1c1f24', mirror: 1, gradeTint: [0.95, 1.0, 1.04] },
-  { city: 'MUMBAI', utcOffMin: 330, seed: 16, wallCol: '#cdc6b8', trimCol: '#484a50', bannerCol: '#1e4b8c', bannerLabel: '24 HRS ATM', jacketCol: '#1d2026', mirror: -1, gradeTint: [0.99, 1.01, 0.98] },
+  { ch: 'CH01', city: 'TORONTO',   tzOffsetMin: -570, solar: 'predawn',           dome: 'dome_left',  kioskCol: '#241418', wallCol: '#4a5058', floorCol: '#7b8088', marqueeCol: '#8c2222', marqueeSubCol: '#200a0c', marqueeText: 'ATM 24H',     marqueeSub: 'INTERAC · VISA · PLUS',   trofferTint: [0.85, 0.92, 1.00], frameOffset: 185, fovDelta: -2, seed: 1 },
+  { ch: 'CH02', city: 'LONDON',    tzOffsetMin: -270, solar: 'morning_daylight',  dome: 'dome_tight', kioskCol: '#132238', wallCol: '#565d68', floorCol: '#7e848e', marqueeCol: '#1d4f8a', marqueeSubCol: '#09182c', marqueeText: 'CASH ZONE',   marqueeSub: 'LINK · FREE WITHDRAWALS', trofferTint: [0.88, 0.94, 1.00], frameOffset: 222, fovDelta:  0, seed: 2 },
+  { ch: 'CH03', city: 'MOSCOW',    tzOffsetMin: -150, solar: 'midday_daylight',   dome: 'dome_right', kioskCol: '#142620', wallCol: '#545b58', floorCol: '#828784', marqueeCol: '#1f6e43', marqueeSubCol: '#0a2216', marqueeText: 'BANKOMAT',    marqueeSub: 'БАНКОМАТ 24 ЧАСА',        trofferTint: [0.88, 0.96, 0.94], frameOffset: 120, fovDelta: -1, seed: 3 },
+  { ch: 'CH04', city: 'HONG KONG', tzOffsetMin:  150, solar: 'golden_hour',       dome: 'dome_left',  kioskCol: '#2b161a', wallCol: '#525660', floorCol: '#848a92', marqueeCol: '#a61c24', marqueeSubCol: '#2a080b', marqueeText: 'ATM · 櫃員機', marqueeSub: 'JETCO · PLUS · CIRRUS',   trofferTint: [0.92, 0.93, 1.00], frameOffset: 204, fovDelta:  1, seed: 4 },
+  { ch: 'CH05', city: 'DUBAI',     tzOffsetMin:  -90, solar: 'desert_midday',     dome: 'dome_tight', kioskCol: '#2c1e16', wallCol: '#605a52', floorCol: '#928c82', marqueeCol: '#8f2930', marqueeSubCol: '#240b0e', marqueeText: 'ATM 24 HRS',  marqueeSub: 'صراف آلي · 24 HOURS',     trofferTint: [0.98, 0.95, 0.88], frameOffset: 162, fovDelta: -1, seed: 5 },
+  { ch: 'CH06', city: 'ISTANBUL',  tzOffsetMin: -150, solar: 'midday_daylight',   dome: 'dome_right', kioskCol: '#2b1f15', wallCol: '#5a5650', floorCol: '#8a867e', marqueeCol: '#b0481e', marqueeSubCol: '#2e1308', marqueeText: 'BANKAMATIK',  marqueeSub: '7/24 NAKİT ÇEKİM',        trofferTint: [0.96, 0.94, 0.88], frameOffset: 240, fovDelta:  2, seed: 6 },
+  { ch: 'CH07', city: 'MADRID',    tzOffsetMin: -210, solar: 'morning_daylight',  dome: 'dome_left',  kioskCol: '#2a1516', wallCol: '#585b62', floorCol: '#888c94', marqueeCol: '#a32424', marqueeSubCol: '#280a0a', marqueeText: 'CAJERO 24H',  marqueeSub: 'SERVIRED · EURO 6000',    trofferTint: [0.96, 0.94, 0.90], frameOffset:  92, fovDelta:  0, seed: 7 },
+  { ch: 'CH08', city: 'WARSAW',    tzOffsetMin: -210, solar: 'morning_daylight',  dome: 'dome_tight', kioskCol: '#152236', wallCol: '#525962', floorCol: '#828890', marqueeCol: '#1e4a7a', marqueeSubCol: '#0b1c30', marqueeText: 'BANKOMAT',    marqueeSub: 'WYPŁATA GOTÓWKI 24H',     trofferTint: [0.88, 0.93, 1.00], frameOffset: 176, fovDelta: -2, seed: 8 },
+  { ch: 'CH09', city: 'BANGKOK',   tzOffsetMin:   90, solar: 'golden_hour',       dome: 'dome_right', kioskCol: '#211830', wallCol: '#54535f', floorCol: '#888690', marqueeCol: '#5c2d82', marqueeSubCol: '#1b0d28', marqueeText: 'ATM 24 HR',   marqueeSub: 'เอทีเอ็ม · 24 HOURS',     trofferTint: [0.94, 0.90, 0.96], frameOffset: 214, fovDelta:  1, seed: 9 },
+  { ch: 'CH10', city: 'SINGAPORE', tzOffsetMin:  150, solar: 'golden_hour',       dome: 'dome_left',  kioskCol: '#2a1618', wallCol: '#545a62', floorCol: '#888e94', marqueeCol: '#b02424', marqueeSubCol: '#2a0909', marqueeText: 'ATM EXPRESS', marqueeSub: 'NETS · PLUS · VISA',      trofferTint: [0.92, 0.95, 0.98], frameOffset: 144, fovDelta: -1, seed: 10 },
+  { ch: 'CH11', city: 'JAKARTA',   tzOffsetMin:   90, solar: 'golden_hour',       dome: 'dome_tight', kioskCol: '#12243b', wallCol: '#52585e', floorCol: '#84898e', marqueeCol: '#1a528a', marqueeSubCol: '#091d34', marqueeText: 'ATM TUNAI',   marqueeSub: 'ATM BERSAMA · PRIMA',     trofferTint: [0.92, 0.95, 0.96], frameOffset: 232, fovDelta:  2, seed: 11 },
+  { ch: 'CH12', city: 'MANILA',    tzOffsetMin:  150, solar: 'sunset_dusk',       dome: 'dome_right', kioskCol: '#122638', wallCol: '#52565c', floorCol: '#82868c', marqueeCol: '#1e5c8f', marqueeSubCol: '#0a2034', marqueeText: '24/7 ATM',    marqueeSub: 'BANCNET · MEGALINK',      trofferTint: [0.94, 0.95, 0.92], frameOffset: 108, fovDelta:  0, seed: 12 },
+  { ch: 'CH13', city: 'TOKYO',     tzOffsetMin:  210, solar: 'twilight_night',    dome: 'dome_left',  kioskCol: '#132826', wallCol: '#485050', floorCol: '#788080', marqueeCol: '#1a6e5c', marqueeSubCol: '#08241e', marqueeText: 'ATM 24H',     marqueeSub: '現金自動預け払い機',       trofferTint: [0.84, 0.96, 0.96], frameOffset: 196, fovDelta: -2, seed: 13 },
+  { ch: 'CH14', city: 'RIYADH',    tzOffsetMin: -150, solar: 'desert_midday',     dome: 'dome_tight', kioskCol: '#16281c', wallCol: '#5e5b54', floorCol: '#908c84', marqueeCol: '#24663a', marqueeSubCol: '#0b2214', marqueeText: 'ATM 24H',     marqueeSub: 'مدى · MADA · 24 HOURS',   trofferTint: [0.98, 0.95, 0.88], frameOffset: 156, fovDelta:  1, seed: 14 },
+  { ch: 'CH15', city: 'FRANKFURT', tzOffsetMin: -210, solar: 'morning_daylight',  dome: 'dome_right', kioskCol: '#14223a', wallCol: '#525862', floorCol: '#848a94', marqueeCol: '#1c4d8c', marqueeSubCol: '#0a1c36', marqueeText: 'GELDAUTOMAT', marqueeSub: 'GIROCARD · MAESTRO',      trofferTint: [0.88, 0.93, 1.00], frameOffset: 248, fovDelta: -1, seed: 15 },
+  { ch: 'CH16', city: 'MUMBAI',    tzOffsetMin:    0, solar: 'monsoon_afternoon', dome: 'dome_left',  kioskCol: '#0e213e', wallCol: '#525a66', floorCol: '#868d96', marqueeCol: '#143264', marqueeSubCol: '#08152b', marqueeText: 'COSMOS BANK', marqueeSub: '24 HRS ATM · RUPAY',      trofferTint: [0.88, 0.93, 1.00], frameOffset: 174, fovDelta:  0, seed: 16, useCosmosTopper: true },
 ];
 
-const hash = (n: number) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
-const pad2 = (n: number) => String(Math.floor(n)).padStart(2, '0');
-
-function makeAtmScreenTex(aniso: number): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 192;
-  const c = cv.getContext('2d')!;
-  const bg = c.createLinearGradient(0, 0, 0, 192);
-  bg.addColorStop(0, '#103572');
-  bg.addColorStop(1, '#1d56a8');
-  c.fillStyle = bg;
-  c.fillRect(0, 0, 256, 192);
-  c.fillStyle = '#e8eef8';
-  c.fillRect(0, 0, 256, 28);
-  c.fillStyle = '#123670';
-  c.font = '700 13px Arial, sans-serif';
-  c.fillText('ATM CASH WITHDRAWAL', 14, 19);
-  // Menu boxes on sides
-  c.fillStyle = 'rgba(255,255,255,0.18)';
-  for (let r = 0; r < 3; r++) {
-    c.fillRect(10, 48 + r * 40, 86, 26);
-    c.fillRect(160, 48 + r * 40, 86, 26);
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
   }
-  // Center status card
-  c.fillStyle = '#eef5ff';
-  c.fillRect(42, 68, 172, 66);
-  c.fillStyle = '#0e3268';
-  c.font = '700 13px Arial, sans-serif';
-  c.textAlign = 'center';
-  c.fillText('PROCESSING...', 128, 94);
-  c.fillStyle = '#186a42';
-  c.font = '700 12px monospace';
-  c.fillText('COLLECT CASH', 128, 118);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, aniso);
-  return t;
 }
 
-function makeNoticePosterTex(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 320;
-  const c = cv.getContext('2d')!;
-  c.fillStyle = '#e6e2d8';
-  c.fillRect(0, 0, 256, 320);
-  c.fillStyle = '#1b3f74';
-  c.fillRect(0, 0, 256, 56);
-  c.fillStyle = '#ffffff';
-  c.font = '700 18px Arial, sans-serif';
-  c.textAlign = 'center';
-  c.fillText('CCTV SURVEILLANCE', 128, 35);
-  c.fillStyle = '#262b33';
-  for (let i = 0; i < 9; i++) {
-    c.fillRect(24, 82 + i * 22, 160 + (i % 3) * 24, 7);
-  }
-  c.fillStyle = '#a82c28';
-  c.fillRect(24, 286, 208, 14);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+/**
+ * Balanced neutral/daylight-ready PMREM environment for metallic stainless steel, brushed card
+ * throat, and frosted glass reflections.
+ */
+function createCabinFallbackPmrem(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color('#141a24');
+
+  const topPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.0, 1.4),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.65, 2.85) }),
+  );
+  topPanel.position.set(-0.4, 4.0, -0.05);
+  topPanel.rotation.x = Math.PI / 2;
+  envScene.add(topPanel);
+
+  // Exterior daylight / sky bounce panel on the -Z frosted door side
+  const doorBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 3.2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 3.0, 3.3) }),
+  );
+  doorBounce.position.set(0.9, 1.8, -4.1);
+  doorBounce.lookAt(0, 1.1, 0);
+  envScene.add(doorBounce);
+
+  const fasciaPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.1, 1.8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.95, 1.75) }),
+  );
+  fasciaPanel.position.set(-4.0, 1.5, -0.2);
+  fasciaPanel.lookAt(0, 1.1, 0);
+  envScene.add(fasciaPanel);
+
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return rt.texture;
 }
 
-function makeMarqueeTex(color: string, label: string): THREE.CanvasTexture {
+/**
+ * High-res backlit international ATM kiosk topper banner (94cm x 44cm) matching Scene 02's
+ * Cosmos Bank header lightbox proportions for CH01..CH15.
+ */
+function makeInternationalTopperTex(
+  city: CityFeed,
+  aniso: number,
+): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
+  const W = 1024;
+  const H = 512;
   const cv = document.createElement('canvas');
-  cv.width = 512;
-  cv.height = 128;
+  cv.width = W;
+  cv.height = H;
   const c = cv.getContext('2d')!;
-  c.fillStyle = color;
-  c.fillRect(0, 0, 512, 128);
+
+  const grad = c.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, city.marqueeCol);
+  grad.addColorStop(0.68, city.marqueeCol);
+  grad.addColorStop(1, city.marqueeSubCol);
+  c.fillStyle = grad;
+  c.fillRect(0, 0, W, H);
+
   c.fillStyle = 'rgba(255,255,255,0.14)';
-  c.fillRect(0, 0, 512, 18);
-  c.fillStyle = '#f4f6fa';
-  c.font = '800 54px "IBM Plex Sans", Arial, sans-serif';
+  c.fillRect(28, 28, W - 56, 18);
+  c.strokeStyle = 'rgba(255,255,255,0.22)';
+  c.lineWidth = 4;
+  c.strokeRect(24, 24, W - 48, H - 48);
+
+  c.fillStyle = 'rgba(6, 10, 18, 0.56)';
+  c.fillRect(26, H - 122, W - 52, 96);
+
+  c.fillStyle = '#f3f6fa';
+  c.font = '800 108px "IBM Plex Sans", Arial, sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(label, 256, 70);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  c.fillText(city.marqueeText, W / 2, H * 0.44);
+
+  c.fillStyle = 'rgba(222, 232, 245, 0.84)';
+  c.font = '600 34px "IBM Plex Sans", Arial, sans-serif';
+  c.fillText(city.marqueeSub, W / 2, H - 74);
+
+  const vig = c.createRadialGradient(W / 2, H * 0.46, W * 0.12, W / 2, H * 0.46, W * 0.62);
+  vig.addColorStop(0, 'rgba(255,255,255,0.08)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+  c.fillStyle = vig;
+  c.fillRect(0, 0, W, H);
+
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(8, aniso);
+
+  const emCv = document.createElement('canvas');
+  emCv.width = W;
+  emCv.height = H;
+  const ec = emCv.getContext('2d')!;
+  ec.drawImage(cv, 0, 0);
+  ec.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ec.fillRect(0, 0, W, H);
+  const emissiveMap = new THREE.CanvasTexture(emCv);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = Math.min(8, aniso);
+
+  return { map, emissiveMap };
+}
+
+/**
+ * Generic frosted glass PUSH entrance door texture for international cities (CH01..CH15),
+ * matching Scene 02's frosted privacy bands without "Cosmos Co-op Bank" branding.
+ */
+function makeGenericFrostedDoorTex(aniso: number): THREE.CanvasTexture {
+  const W = 512;
+  const H = 1024;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const c = cv.getContext('2d')!;
+
+  c.fillStyle = '#0c1016';
+  c.fillRect(0, 0, W, H);
+
+  // Subtle horizontal frosted architectural privacy bands
+  c.fillStyle = 'rgba(215, 224, 236, 0.72)';
+  c.fillRect(0, 0, W, H * 0.46);
+  c.fillRect(0, H * 0.74, W, H * 0.26);
+
+  // Center brushed-frosted safety band with generic "24 HR ATM" + "PUSH" decal
+  c.fillStyle = 'rgba(42, 54, 70, 0.82)';
+  c.fillRect(0, H * 0.48, W, H * 0.24);
+  c.fillStyle = 'rgba(225, 234, 244, 0.88)';
+  c.fillRect(0, H * 0.472, W, 6);
+  c.fillRect(0, H * 0.722, W, 6);
+
+  c.fillStyle = '#eef4fa';
+  c.font = '700 40px "IBM Plex Sans", Arial, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('24 HOURS ATM', W / 2, H * 0.56);
+
+  c.fillStyle = 'rgba(220, 230, 240, 0.80)';
+  c.font = '600 22px "IBM Plex Sans", Arial, sans-serif';
+  c.fillText('CCTV IN OPERATION', W / 2, H * 0.625);
+
+  // Clean PUSH placard on handle side
+  c.strokeStyle = 'rgba(235, 242, 250, 0.85)';
+  c.lineWidth = 3;
+  c.strokeRect(54, H * 0.665, 108, 42);
+  c.fillStyle = '#eef4fa';
+  c.font = '700 24px "IBM Plex Sans", Arial, sans-serif';
+  c.fillText('PUSH', 108, H * 0.686);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, aniso);
+  return tex;
 }
 
 export function buildCctvGridStage(renderer: THREE.WebGLRenderer, _textures: Sc05Textures): Sc05Stage {
   const aniso = renderer.capabilities.getMaxAnisotropy();
+  const isSoftwareGl = detectSoftwareWebGL();
   const group = new THREE.Group();
   group.name = 'SC05_Stage_CCTV_Grid';
-  const disposables: { dispose: () => void }[] = [];
-  const track = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
+  const bag = new Bag();
+  const track = <T extends { dispose: () => void }>(x: T) => bag.t(x);
+  const abortController = new AbortController();
 
-  // ==================== 1. DETAILED SUB-SCENE ATM BOOTH ====================
+  // =========================================================================
+  // 1. EXACT SCENE 02 PHOTOREALISTIC ATM VESTIBULE & NCR SELFSERV 22 TERMINAL
+  //    (Zero human figures; single-pass safe glass transmission for 16-tile DVR)
+  // =========================================================================
   const booth = new THREE.Scene();
-  booth.background = new THREE.Color('#0c0e12');
+  booth.background = new THREE.Color('#04060a');
+  const boothFog = new THREE.FogExp2('#0c1218', 0.032);
+  booth.fog = boothFog;
 
-  const tilePbr = loadPbrSet('interior_tiles', 2.4, 3.0, aniso, track);
-  const wallPbr = loadPbrSet('plastered_wall', 2.0, 1.5, aniso, track);
+  const fallbackEnv = createCabinFallbackPmrem(renderer);
+  booth.environment = fallbackEnv;
+  booth.environmentIntensity = 0.36;
 
-  const floorMat = track(new THREE.MeshStandardMaterial({
-    map: tilePbr.map,
-    normalMap: tilePbr.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: tilePbr.roughnessMap,
-    color: '#b4b2ac',
-    roughness: 0.62,
-  }));
-  const wallMat = track(new THREE.MeshStandardMaterial({
-    map: wallPbr.map,
-    normalMap: wallPbr.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: wallPbr.roughnessMap,
-    color: '#cdc6b8',
-    roughness: 0.88,
-  }));
-  const trimMat = track(new THREE.MeshStandardMaterial({ color: '#464a52', roughness: 0.52, metalness: 0.3 }));
-  const steelMat = track(new THREE.MeshStandardMaterial({ color: '#a8aeb6', metalness: 0.78, roughness: 0.34 }));
-  const atmBodyMat = track(new THREE.MeshStandardMaterial({ color: '#24272d', roughness: 0.54, metalness: 0.28 }));
-  const atmFasciaMat = track(new THREE.MeshStandardMaterial({ color: '#17191e', roughness: 0.44 }));
-  const rubberMat = track(new THREE.MeshStandardMaterial({ color: '#1a1b1f', roughness: 0.92 }));
-  const acMat = track(new THREE.MeshStandardMaterial({ color: '#d8d6ce', roughness: 0.52 }));
-
-  const addB = (
-    parent: THREE.Object3D,
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-    cast = true,
-  ) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = cast;
-    m.receiveShadow = true;
-    parent.add(m);
-    return m;
+  const sc02Textures = createSc02Textures(aniso, true);
+  let currentFullScreenMode = false;
+  let lastPhaseSig = '';
+  const origUpdateScreen = sc02Textures.updateAtmScreen;
+  const wrappedTextures = {
+    ...sc02Textures,
+    updateAtmScreen: (state: Sc02FrameState) => {
+      if (currentFullScreenMode) {
+        origUpdateScreen(state);
+        return;
+      }
+      const sig = state.screenPhase;
+      if (sig === lastPhaseSig) return;
+      lastPhaseSig = sig;
+      origUpdateScreen(state);
+    },
   };
 
-  const BW = 2.0, BD = 2.5, BH = 2.65;
+  const palette = createSc02MaterialPalette(wrappedTextures);
+  const vestibuleSet = buildVestibuleSet(palette, wrappedTextures, true);
+  booth.add(vestibuleSet.group);
 
-  // Floor + anti-slip dark rubber entrance/ATM mat
-  const bFloor = addB(booth, track(new THREE.PlaneGeometry(BW, BD)), floorMat, 0, 0, 0, false);
-  bFloor.rotation.x = -Math.PI / 2;
-  addB(booth, track(new THREE.BoxGeometry(0.92, 0.006, 0.56)), rubberMat, 0, 0.003, -0.45, false);
+  // Locate Scene 02's exterior street meshes & frosted glass door material so each city
+  // gets genuine local solar time-of-day lighting (daylight / desert sun / monsoon / golden hour / night!)
+  let doorGlassMat: THREE.MeshPhysicalMaterial | null = null;
+  let streetBackdropMat: THREE.MeshStandardMaterial | null = null;
+  let streetGroundMat: THREE.MeshStandardMaterial | null = null;
+  let sodiumLampObj: THREE.Object3D | null = null;
+  let wetSodiumStreakObj: THREE.Object3D | null = null;
+  let passingCarObj: THREE.Object3D | null = null;
 
-  // Walls + skirting baseboards + stainless wall corner trim
-  addB(booth, track(new THREE.PlaneGeometry(BW, BH)), wallMat, 0, BH / 2, -BD / 2, false);
-  const wL = addB(booth, track(new THREE.PlaneGeometry(BD, BH)), wallMat, -BW / 2, BH / 2, 0, false);
-  wL.rotation.y = Math.PI / 2;
-  const wR = addB(booth, track(new THREE.PlaneGeometry(BD, BH)), wallMat, BW / 2, BH / 2, 0, false);
-  wR.rotation.y = -Math.PI / 2;
-  const ceil = addB(booth, track(new THREE.PlaneGeometry(BW, BD)), acMat, 0, BH, 0, false);
-  ceil.rotation.x = Math.PI / 2;
-
-  // Baseboards along back, left, right walls
-  addB(booth, track(new THREE.BoxGeometry(BW, 0.11, 0.025)), trimMat, 0, 0.055, -BD / 2 + 0.012, false);
-  addB(booth, track(new THREE.BoxGeometry(0.025, 0.11, BD)), trimMat, -BW / 2 + 0.012, 0.055, 0, false);
-  addB(booth, track(new THREE.BoxGeometry(0.025, 0.11, BD)), trimMat, BW / 2 - 0.012, 0.055, 0, false);
-
-  // Wall-mounted split AC indoor unit + conduit pipe (positioned opposite dome camera per city)
-  const acUnit = new THREE.Group();
-  addB(acUnit, track(new RoundedBoxGeometry(0.22, 0.28, 0.86, 2, 0.025)), acMat, 0, 2.26, -0.35);
-  addB(acUnit, track(new THREE.BoxGeometry(0.03, 0.04, 0.78)), atmFasciaMat, 0.1, 2.15, -0.35, false);
-  addB(acUnit, track(new THREE.CylinderGeometry(0.018, 0.018, 1.4, 8)), acMat, -0.08, 1.56, -0.82, false);
-  acUnit.position.x = -BW / 2 + 0.11;
-  booth.add(acUnit);
-
-  // Framed bank CCTV security notice poster on right wall
-  const posterMat = track(new THREE.MeshStandardMaterial({ map: track(makeNoticePosterTex()), roughness: 0.7 }));
-  addB(booth, track(new THREE.BoxGeometry(0.02, 0.56, 0.44)), trimMat, BW / 2 - 0.015, 1.54, -0.32, false);
-  const poster = addB(booth, track(new THREE.PlaneGeometry(0.4, 0.52)), posterMat, BW / 2 - 0.028, 1.54, -0.32, false);
-  poster.rotation.y = -Math.PI / 2;
-
-  // Glass entrance door at front-right with frosted horizontal privacy band + vertical chrome handle
-  const doorG = new THREE.Group();
-  doorG.position.set(0.28, 0, BD / 2 - 0.06);
-  doorG.rotation.y = -0.12;
-  booth.add(doorG);
-  addB(doorG, track(new THREE.BoxGeometry(0.92, 0.08, 0.05)), steelMat, 0, 0.04, 0, false);
-  addB(doorG, track(new THREE.BoxGeometry(0.92, 0.08, 0.05)), steelMat, 0, 2.14, 0, false);
-  addB(doorG, track(new THREE.BoxGeometry(0.06, 2.18, 0.05)), steelMat, -0.43, 1.09, 0, false);
-  addB(doorG, track(new THREE.BoxGeometry(0.06, 2.18, 0.05)), steelMat, 0.43, 1.09, 0, false);
-  const doorGlass = track(new THREE.MeshStandardMaterial({ color: '#1b2630', roughness: 0.16, transparent: true, opacity: 0.48 }));
-  addB(doorG, track(new THREE.PlaneGeometry(0.82, 2.02)), doorGlass, 0, 1.09, 0, false);
-  // Frosted privacy safety band
-  const frostMat = track(new THREE.MeshStandardMaterial({ color: '#b4bcc4', roughness: 0.65, transparent: true, opacity: 0.62 }));
-  addB(doorG, track(new THREE.PlaneGeometry(0.82, 0.24)), frostMat, 0, 1.12, -0.005, false);
-  // Chrome vertical pull bar
-  addB(doorG, track(new THREE.CylinderGeometry(0.012, 0.012, 0.56, 10)), steelMat, -0.3, 1.08, -0.05, false);
-
-  // ---- Hero Composite 3D ATM Machine (Diebold / NCR Style) ----
-  const atm = new THREE.Group();
-  atm.position.set(0, 0, -BD / 2 + 0.34);
-  booth.add(atm);
-
-  // Lower vault plinth & main chassis
-  addB(atm, track(new RoundedBoxGeometry(0.76, 0.88, 0.64, 2, 0.015)), atmBodyMat, 0, 0.44, 0);
-  // Vault door seam line & recessed kick base
-  addB(atm, track(new THREE.BoxGeometry(0.68, 0.015, 0.01)), atmFasciaMat, 0, 0.74, 0.322, false);
-  // Upper sculpted fascia surround
-  addB(atm, track(new RoundedBoxGeometry(0.76, 0.72, 0.58, 2, 0.018)), atmBodyMat, 0, 1.24, -0.03);
-  // Angled upper dark console well
-  addB(atm, track(new THREE.BoxGeometry(0.66, 0.58, 0.04)), atmFasciaMat, 0, 1.24, 0.255);
-  // Illuminated ATM UI screen
-  const scrTex = track(makeAtmScreenTex(aniso));
-  const scrMat = track(new THREE.MeshStandardMaterial({
-    map: scrTex,
-    emissive: new THREE.Color('#d2e4ff'),
-    emissiveMap: scrTex,
-    emissiveIntensity: 1.45,
-    roughness: 0.2,
-  }));
-  addB(atm, track(new THREE.PlaneGeometry(0.32, 0.24)), scrMat, -0.07, 1.32, 0.278, false);
-  // Side screen function keys (4 left, 4 right)
-  for (let k = 0; k < 4; k++) {
-    addB(atm, track(new THREE.BoxGeometry(0.022, 0.016, 0.012)), steelMat, -0.255, 1.38 - k * 0.042, 0.278, false);
-    addB(atm, track(new THREE.BoxGeometry(0.022, 0.016, 0.012)), steelMat, 0.115, 1.38 - k * 0.042, 0.278, false);
+  const doorObj = vestibuleSet.group.getObjectByName('PROP_Indian_ATM_Glass_Door');
+  if (doorObj && doorObj.children[4]) {
+    const m = (doorObj.children[4] as THREE.Mesh).material;
+    if (m instanceof THREE.MeshPhysicalMaterial) {
+      doorGlassMat = m;
+    }
   }
-  // Glowing green MEEI card reader slot on right of screen
-  const cardSlotGlow = track(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.2, 0.75) }));
-  addB(atm, track(new RoundedBoxGeometry(0.11, 0.042, 0.032, 2, 0.008)), atmFasciaMat, 0.22, 1.33, 0.285, false);
-  addB(atm, track(new THREE.BoxGeometry(0.078, 0.009, 0.036)), cardSlotGlow, 0.22, 1.33, 0.288, false);
-  // Receipt printer slot below card reader
-  addB(atm, track(new THREE.BoxGeometry(0.09, 0.014, 0.02)), steelMat, 0.22, 1.23, 0.28, false);
+  const genericFrostedDoorTex = track(makeGenericFrostedDoorTex(aniso));
+  const cosmosFrostedDoorTex = sc02Textures.frostedDoorTex;
 
-  // Sloped metallic PIN-pad deck + 3-sided stainless privacy shield hood
-  const pinDeck = addB(atm, track(new RoundedBoxGeometry(0.68, 0.045, 0.24, 2, 0.008)), steelMat, 0, 0.94, 0.33);
-  pinDeck.rotation.x = 0.24;
-  addB(atm, track(new THREE.BoxGeometry(0.22, 0.018, 0.14)), atmFasciaMat, -0.08, 0.962, 0.335, false);
-  // Privacy hood side cheeks + top lip
-  addB(atm, track(new THREE.BoxGeometry(0.01, 0.095, 0.15)), steelMat, -0.2, 1.005, 0.33, false);
-  addB(atm, track(new THREE.BoxGeometry(0.01, 0.095, 0.15)), steelMat, 0.04, 1.005, 0.33, false);
-  addB(atm, track(new THREE.BoxGeometry(0.25, 0.01, 0.07)), steelMat, -0.08, 1.05, 0.295, false);
+  const extObj = vestibuleSet.group.getObjectByName('EXT_Pune_Night_Street_Depth');
+  if (extObj) {
+    const bgMesh = extObj.children[0] as THREE.Mesh | undefined;
+    const grMesh = extObj.children[1] as THREE.Mesh | undefined;
+    if (bgMesh?.material instanceof THREE.MeshStandardMaterial) streetBackdropMat = bgMesh.material;
+    if (grMesh?.material instanceof THREE.MeshStandardMaterial) streetGroundMat = grMesh.material;
+    sodiumLampObj = extObj.children[2] ?? null;
+    wetSodiumStreakObj = extObj.children[3] ?? null;
+    passingCarObj = extObj.children[4] ?? null;
+  }
 
-  // Recessed Cash Dispenser Shutter + emerging banknotes mesh
-  addB(atm, track(new THREE.BoxGeometry(0.26, 0.055, 0.035)), atmFasciaMat, 0.02, 0.81, 0.325, false);
-  const cashSlotGlow = track(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.8, 0.65) }));
-  addB(atm, track(new THREE.BoxGeometry(0.22, 0.006, 0.038)), cashSlotGlow, 0.02, 0.836, 0.328, false);
-  const dispensedCash = addB(
-    atm,
-    track(new THREE.BoxGeometry(0.14, 0.014, 0.065)),
-    track(new THREE.MeshStandardMaterial({ color: '#d4b4c4', roughness: 0.75 })),
-    0.02,
-    0.808,
-    0.345,
-    false,
-  );
+  const atmRig = buildRecessedAtmTerminal(wrappedTextures, palette, true);
+  booth.add(atmRig.group);
 
-  // Backlit Top ATM Marquee Canopy + Wall Bank Header (swapped per city!)
-  const marqueeTextures = CITIES.map((c) => track(makeMarqueeTex(c.bannerCol, c.bannerLabel)));
-  const marqueeMat = track(new THREE.MeshStandardMaterial({
-    map: marqueeTextures[0],
-    emissive: new THREE.Color('#ffffff'),
-    emissiveMap: marqueeTextures[0],
-    emissiveIntensity: 0.9,
-    roughness: 0.35,
+  // Keep the 15" dual-layer ATM LCD crisp and glare-free under bright daytime solar/monsoon lighting
+  const screenObj = atmRig.group.getObjectByName('ATM_DualLayer_Optical_Display');
+  if (screenObj) {
+    screenObj.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mat = child.material;
+      if (mat instanceof THREE.MeshStandardMaterial && mat.emissiveMap === sc02Textures.atmScreenTex) {
+        mat.emissiveIntensity = 0.96;
+        mat.roughness = 0.92;
+      } else if (mat instanceof THREE.MeshPhysicalMaterial && mat.roughnessMap === sc02Textures.screenGlassRoughness) {
+        mat.opacity = 0.022;
+        mat.envMapIntensity = 0.06;
+        mat.specularIntensity = 0.14;
+      }
+    });
+  }
+
+  const clonedCard = buildClonedDebitCard(wrappedTextures, palette);
+  booth.add(clonedCard);
+
+  const volumetricCone = buildAtmVolumetricLightPool();
+  booth.add(volumetricCone);
+
+  // Apply photoreal chamfer + roughness breakup on hardware GPUs (skipped only on CPU SwiftShader
+  // where Scene 02's 1K/2K normal & roughness maps already deliver crisp specular response fast)
+  if (!isSoftwareGl) {
+    applyPhotorealPass(booth, { maxBevel: 0.005, roughnessBreakup: 0.24, albedoBreakup: 0.07 });
+  }
+
+  // Localized international backlit topper overlay for CH01..CH15 (hidden on CH16 MUMBAI so
+  // Scene 02's authentic Cosmos Bank / 24 HRS ATM lightbox shines untouched!)
+  const intlToppers = CITIES.map((city) => {
+    if (city.useCosmosTopper) return null;
+    const t = makeInternationalTopperTex(city, aniso);
+    track(t.map);
+    track(t.emissiveMap);
+    return t;
+  });
+  const intlTopperMat = track(new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    emissive: new THREE.Color('#d2dff0'),
+    emissiveIntensity: 0.68,
+    roughness: 0.28,
+    metalness: 0.06,
   }));
-  addB(atm, track(new RoundedBoxGeometry(0.78, 0.24, 0.56, 2, 0.014)), atmBodyMat, 0, 1.72, -0.02);
-  addB(atm, track(new THREE.PlaneGeometry(0.7, 0.19)), marqueeMat, 0, 1.72, 0.265, false);
-
-  // Wide backlit fascia header mounted on the back wall above the ATM
-  addB(booth, track(new RoundedBoxGeometry(1.48, 0.34, 0.07, 2, 0.01)), atmBodyMat, 0, 2.22, -BD / 2 + 0.04, false);
-  addB(booth, track(new THREE.PlaneGeometry(1.4, 0.27)), marqueeMat, 0, 2.22, -BD / 2 + 0.08, false);
-
-  // Brushed stainless cylindrical waste bin + white crumpled receipt slips beside ATM
-  addB(booth, track(new THREE.CylinderGeometry(0.115, 0.105, 0.42, 18, 1, true)), steelMat, -0.62, 0.21, -BD / 2 + 0.28);
-  addB(booth, track(new THREE.CylinderGeometry(0.105, 0.105, 0.02, 16)), atmFasciaMat, -0.62, 0.02, -BD / 2 + 0.28, false);
-  const slipWhite = track(new THREE.MeshStandardMaterial({ color: '#dedcd4', roughness: 0.85 }));
-  addB(booth, track(new THREE.DodecahedronGeometry(0.032, 0)), slipWhite, -0.60, 0.36, -BD / 2 + 0.27, false);
-  addB(booth, track(new THREE.DodecahedronGeometry(0.026, 0)), slipWhite, -0.64, 0.34, -BD / 2 + 0.30, false);
-
-  // ==================== 2. REALISTIC ANONYMOUS HOODED FIGURE (MULTI-PART COMPOSITE) ====================
-  const person = new THREE.Group();
-  const jacketMat = track(new THREE.MeshStandardMaterial({ color: '#1d2026', roughness: 0.88 }));
-  const trouserMat = track(new THREE.MeshStandardMaterial({ color: '#16181e', roughness: 0.92 }));
-  const shoeMat = track(new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.62 }));
-  const bagMat = track(new THREE.MeshStandardMaterial({ color: '#272a30', roughness: 0.82 }));
-  const handMat = track(new THREE.MeshStandardMaterial({ color: '#7a5e4d', roughness: 0.75 }));
-
-  // Soft contact shadow disc grounded under feet
-  const shadowCv = document.createElement('canvas');
-  shadowCv.width = 128;
-  shadowCv.height = 128;
-  const sc = shadowCv.getContext('2d')!;
-  const sg = sc.createRadialGradient(64, 64, 6, 64, 64, 60);
-  sg.addColorStop(0, 'rgba(0,0,0,0.62)');
-  sg.addColorStop(1, 'rgba(0,0,0,0)');
-  sc.fillStyle = sg;
-  sc.fillRect(0, 0, 128, 128);
-  const contactShadow = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.38, 20)),
-    track(new THREE.MeshBasicMaterial({ map: track(new THREE.CanvasTexture(shadowCv)), transparent: true, depthWrite: false })),
+  const intlTopperMesh = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(0.93, 0.43)),
+    intlTopperMat,
   );
-  contactShadow.rotation.x = -Math.PI / 2;
-  contactShadow.position.set(0, 0.012, 0);
-  person.add(contactShadow);
+  intlTopperMesh.rotation.y = Math.PI / 2;
+  intlTopperMesh.position.set(-0.774, 1.92, ATM_ANCHOR.centerZ);
+  intlTopperMesh.visible = false;
+  atmRig.group.add(intlTopperMesh);
 
-  // Legs + shoes (natural asymmetrical stance)
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.105, 0.84, 0);
-  addB(leftLeg, track(new THREE.CylinderGeometry(0.088, 0.072, 0.44, 12)), trouserMat, 0, -0.22, 0);
-  addB(leftLeg, track(new THREE.CylinderGeometry(0.07, 0.056, 0.40, 12)), trouserMat, 0, -0.62, 0.015);
-  addB(leftLeg, track(new RoundedBoxGeometry(0.105, 0.065, 0.24, 2, 0.02)), shoeMat, 0, -0.81, -0.04);
-  person.add(leftLeg);
+  // =========================================================================
+  // 2. TIME-OF-DAY DYNAMIC SCENE 02 LIGHTING RIG (DAYLIGHT / GOLDEN HOUR / NIGHT)
+  // =========================================================================
+  const ambientFloor = new THREE.AmbientLight('#1a222c', 0.20);
+  booth.add(ambientFloor);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.105, 0.84, 0.02);
-  addB(rightLeg, track(new THREE.CylinderGeometry(0.088, 0.072, 0.44, 12)), trouserMat, 0, -0.22, 0);
-  addB(rightLeg, track(new THREE.CylinderGeometry(0.07, 0.056, 0.40, 12)), trouserMat, 0, -0.62, 0.01);
-  addB(rightLeg, track(new RoundedBoxGeometry(0.105, 0.065, 0.24, 2, 0.02)), shoeMat, 0, -0.81, -0.04);
-  person.add(rightLeg);
+  const hemiLight = new THREE.HemisphereLight('#b4c8dc', '#383d44', 0.52);
+  booth.add(hemiLight);
 
-  // Tapered hooded jacket torso (pelvis + chest + broad shoulder yoke + jacket hem)
-  const upperBody = new THREE.Group();
-  upperBody.position.set(0, 0.84, 0);
-  person.add(upperBody);
+  const doorWallBounce = new THREE.PointLight('#bfd2e6', 1.2, 2.2, 1.8);
+  doorWallBounce.position.set(-0.05, 0.72, -0.58);
+  booth.add(doorWallBounce);
 
-  addB(upperBody, track(new THREE.CylinderGeometry(0.165, 0.185, 0.22, 14)), jacketMat, 0, 0.08, 0.01);
-  addB(upperBody, track(new RoundedBoxGeometry(0.41, 0.46, 0.23, 3, 0.075)), jacketMat, 0, 0.36, 0);
-  // Broadened shoulder yoke
-  addB(upperBody, track(new RoundedBoxGeometry(0.47, 0.14, 0.21, 3, 0.055)), jacketMat, 0, 0.54, 0);
-  // Hood cowl draped around collar + pulled-up hood over head (completely anonymous!)
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.64, -0.02);
-  upperBody.add(headGroup);
-  addB(headGroup, track(new THREE.CylinderGeometry(0.125, 0.16, 0.12, 14)), jacketMat, 0, 0.02, 0.02);
-  // Hood dome covering skull & back of head
-  const hoodDome = addB(headGroup, track(new THREE.SphereGeometry(0.132, 16, 14)), jacketMat, 0, 0.12, 0.015);
-  hoodDome.scale.set(0.95, 1.08, 1.08);
-  // Subtle dark baseball-cap brim peeking forward under hood (breaks sphere silhouette completely!)
-  addB(headGroup, track(new RoundedBoxGeometry(0.14, 0.018, 0.11, 2, 0.008)), shoeMat, 0, 0.125, -0.105);
-
-  // Crossbody sling backpack across upper back (distinctive realistic silhouette detail)
-  const sling = addB(upperBody, track(new RoundedBoxGeometry(0.24, 0.33, 0.11, 3, 0.035)), bagMat, 0.03, 0.34, 0.155);
-  sling.rotation.z = -0.12;
-
-  // Articulated Right Arm (reaching forward to PIN pad / cash dispenser)
-  const rightShoulder = new THREE.Group();
-  rightShoulder.position.set(0.235, 0.54, -0.01);
-  upperBody.add(rightShoulder);
-  addB(rightShoulder, track(new THREE.CylinderGeometry(0.062, 0.052, 0.29, 10)), jacketMat, 0, -0.14, 0);
-  const rightElbow = new THREE.Group();
-  rightElbow.position.set(0, -0.28, 0);
-  rightShoulder.add(rightElbow);
-  addB(rightElbow, track(new THREE.CylinderGeometry(0.05, 0.04, 0.26, 10)), jacketMat, 0, -0.13, 0);
-  addB(rightElbow, track(new THREE.SphereGeometry(0.036, 10, 8)), handMat, 0, -0.27, 0);
-
-  // Articulated Left Arm (stabilising card/cash near ATM)
-  const leftShoulder = new THREE.Group();
-  leftShoulder.position.set(-0.235, 0.54, -0.01);
-  upperBody.add(leftShoulder);
-  addB(leftShoulder, track(new THREE.CylinderGeometry(0.062, 0.052, 0.29, 10)), jacketMat, 0, -0.14, 0);
-  const leftElbow = new THREE.Group();
-  leftElbow.position.set(0, -0.28, 0);
-  leftShoulder.add(leftElbow);
-  addB(leftElbow, track(new THREE.CylinderGeometry(0.05, 0.04, 0.26, 10)), jacketMat, 0, -0.13, 0);
-  addB(leftElbow, track(new THREE.SphereGeometry(0.036, 10, 8)), handMat, 0, -0.27, 0);
-
-  booth.add(person);
-
-  // Booth lighting: recessed overhead fluorescent ceiling panel + ATM screen glow + shadow key
-  const ceilPanel = addB(
-    booth,
-    track(new THREE.PlaneGeometry(0.68, 0.68)),
-    track(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.5, 2.6) })),
-    0,
-    BH - 0.01,
-    -0.15,
-    false,
+  // Primary 4400K recessed ceiling LED troffer SpotLight
+  const ceilingTrofferKey = new THREE.SpotLight(
+    '#d8e8ff',
+    6.8,
+    4.5,
+    THREE.MathUtils.degToRad(56),
+    0.78,
+    1.36,
   );
-  ceilPanel.rotation.x = Math.PI / 2;
+  ceilingTrofferKey.position.set(-0.44, 2.54, -0.04);
+  ceilingTrofferKey.target.position.set(-0.76, 0.84, -0.05);
+  ceilingTrofferKey.castShadow = true;
+  ceilingTrofferKey.shadow.mapSize.set(isSoftwareGl ? 1024 : 2048, isSoftwareGl ? 1024 : 2048);
+  ceilingTrofferKey.shadow.bias = -0.00028;
+  ceilingTrofferKey.shadow.normalBias = 0.012;
+  ceilingTrofferKey.shadow.radius = 2.4;
+  booth.add(ceilingTrofferKey, ceilingTrofferKey.target);
 
-  const boothLight = new THREE.PointLight('#eef4f8', 9.5, 6.5, 2);
-  boothLight.position.set(0, BH - 0.14, 0.05);
-  booth.add(boothLight);
+  // Warm 3200K under-header task lamp illuminating keypad, card throat & wrist ledge
+  const atmFasciaTask = new THREE.SpotLight(
+    '#ffdfb0',
+    2.2,
+    1.75,
+    THREE.MathUtils.degToRad(50),
+    0.86,
+    1.46,
+  );
+  atmFasciaTask.position.set(-0.78, 1.62, ATM_ANCHOR.centerZ);
+  atmFasciaTask.target.position.set(-0.88, 1.00, ATM_ANCHOR.slotZ + 0.08);
+  booth.add(atmFasciaTask, atmFasciaTask.target);
 
-  const screenBounce = new THREE.PointLight('#7eb2ff', 0.9, 1.8, 2);
-  screenBounce.position.set(-0.05, 1.32, -BD / 2 + 0.72);
-  booth.add(screenBounce);
+  // Exterior solar / streetlamp key light pouring through the frosted PUSH/PULL glass door (-Z)
+  const exteriorSolarKey = new THREE.SpotLight(
+    '#d2e2f2',
+    22.0,
+    5.6,
+    THREE.MathUtils.degToRad(58),
+    0.76,
+    1.22,
+  );
+  exteriorSolarKey.position.set(0.50, 2.15, -1.56);
+  exteriorSolarKey.target.position.set(-0.44, 0.44, 0.16);
+  booth.add(exteriorSolarKey, exteriorSolarKey.target);
 
-  booth.add(new THREE.HemisphereLight('#c4d0dc', '#24262a', 0.62));
+  // Animated passing-traffic headlight & taillight (active at pre-dawn / dusk / twilight)
+  const passingHeadlight = new THREE.SpotLight(
+    '#ffe6c0',
+    0.0,
+    5.4,
+    THREE.MathUtils.degToRad(38),
+    0.72,
+    1.32,
+  );
+  passingHeadlight.position.set(1.42, 1.04, -1.78);
+  passingHeadlight.target.position.set(0.24, 0.48, 0.44);
+  booth.add(passingHeadlight, passingHeadlight.target);
 
-  // ==================== 3. DVR OFF-SCREEN RENDER TARGET + AUTHENTIC H.264 SHADER ====================
-  const bCam = new THREE.PerspectiveCamera(66, 16 / 9, 0.1, 10);
-  const rt = track(new THREE.WebGLRenderTarget(1280, 720, { depthBuffer: true }));
+  const passingTaillight = new THREE.SpotLight(
+    '#ff4a2e',
+    0.0,
+    4.4,
+    THREE.MathUtils.degToRad(44),
+    0.82,
+    1.38,
+  );
+  passingTaillight.position.set(-0.35, 1.02, -1.76);
+  passingTaillight.target.position.set(-0.78, 0.56, 0.32);
+  booth.add(passingTaillight, passingTaillight.target);
+
+  // Floor & kiosk surround natural GI bounce lights
+  const giFloorBounce = new THREE.PointLight('#aebdca', 0.65, 2.2, 1.8);
+  giFloorBounce.position.set(-0.38, 0.26, -0.06);
+  booth.add(giFloorBounce);
+
+  const giSurroundBounce = new THREE.PointLight('#5274a2', 0.22, 1.7, 1.85);
+  giSurroundBounce.position.set(-0.62, 1.32, 0.28);
+  booth.add(giSurroundBounce);
+
+  // GPU RectAreaLights for smooth physical reflections on vitrified tiles & stainless steel
+  let doorRectLight: THREE.RectAreaLight | null = null;
+  if (!isSoftwareGl) {
+    RectAreaLightUniformsLib.init();
+    const trofferRect = new THREE.RectAreaLight('#e8f1fc', 2.2, 0.56, 0.56);
+    trofferRect.position.set(-0.44, 2.55, -0.04);
+    trofferRect.lookAt(-0.72, 0.84, -0.04);
+    booth.add(trofferRect);
+
+    doorRectLight = new THREE.RectAreaLight('#cde0f5', 2.4, 0.92, 1.96);
+    doorRectLight.position.set(0.32, 1.06, -1.04);
+    doorRectLight.lookAt(-0.50, 0.86, -0.06);
+    booth.add(doorRectLight);
+  }
+
+  // Practical ATM Emitters (screen glow, MEEI card-slot LED spill, cash bay micro-LED)
+  const screenGlowLight = new THREE.PointLight('#b6d2f0', 0.84, 1.28, 1.6);
+  screenGlowLight.position.set(-0.78, 1.38, ATM_ANCHOR.centerZ + 0.06);
+  booth.add(screenGlowLight);
+
+  const slotLedLight = new THREE.PointLight('#24c868', 0.0, 0.26, 2.2);
+  slotLedLight.position.set(ATM_ANCHOR.slotX + 0.024, ATM_ANCHOR.slotY + 0.016, ATM_ANCHOR.slotZ + 0.004);
+  booth.add(slotLedLight);
+
+  const cashBayLight = new THREE.PointLight('#ffe0b5', 0.0, 0.30, 1.9);
+  cashBayLight.position.set(ATM_ANCHOR.cashBayX + 0.012, ATM_ANCHOR.cashBayY + 0.01, ATM_ANCHOR.cashBayZ);
+  booth.add(cashBayLight);
+
+  const atmGreenColor = new THREE.Color('#24c868');
+  const vermilionColor = new THREE.Color('#e82418');
+  const screenCoolColor = new THREE.Color('#b6d2f0');
+  const screenOverrideColor = new THREE.Color('#d8a8a2');
+
+  // Stream in Scene 02's exact real Poly Haven 2K CC0 PBR maps & HDRI asynchronously
+  let pbrAssets: Sc02ExternalPbrAssets | null = null;
+  let lastFrame = -1;
+  void loadSc02ExternalPbrAssets(renderer, abortController.signal)
+    .then((loaded) => {
+      if (abortController.signal.aborted) {
+        loaded.disposeAll();
+        return;
+      }
+      pbrAssets = loaded;
+      palette.applyExternalPbr(loaded);
+      if (loaded.envMap) {
+        booth.environment = loaded.envMap;
+      }
+      lastFrame = -1;
+    })
+    .catch(() => {
+      // Procedural Scene 02 PBR textures & fallback PMREM remain active cleanly
+    });
+
+  // =========================================================================
+  // 3. SINGLE-PASS DVR RENDER TARGET + SCENE 02 CCTV DISPLAY SHADER
+  //    (Full 1920x1080 on hardware GPU; 1280x720 authentic 720p HD-TVI on software GL)
+  // =========================================================================
+  const rtW = isSoftwareGl ? 1280 : 1920;
+  const rtH = isSoftwareGl ? 720 : 1080;
+  const rt = track(new THREE.WebGLRenderTarget(rtW, rtH, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: true,
+    samples: 0,
+  }));
+  const bCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.04, 14);
 
   const osdCv = document.createElement('canvas');
-  osdCv.width = 1280;
-  osdCv.height = 720;
+  osdCv.width = 1920;
+  osdCv.height = 1080;
   const ox = osdCv.getContext('2d')!;
   const osdTex = track(new THREE.CanvasTexture(osdCv));
-  osdTex.colorSpace = THREE.SRGBColorSpace;
+  osdTex.colorSpace = THREE.NoColorSpace;
+  osdTex.minFilter = THREE.LinearFilter;
+  osdTex.generateMipmaps = false;
 
+  // Filmic linear -> sRGB roll-off + authentic 2018 Hikvision / CP Plus 720p HD-TVI
+  // display-referred CCTV look (preserves daylight vs golden-hour vs night dynamic range!)
   const wallMatShader = track(new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: rt.texture },
       tOsd: { value: osdTex },
-      uTime: { value: 0 },
+      uFrame: { value: 1 },
       uFull: { value: 0 },
+      uCaptionAlpha: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -465,62 +834,85 @@ export function buildCctvGridStage(renderer: THREE.WebGLRenderer, _textures: Sc0
     fragmentShader: `
       uniform sampler2D tScene;
       uniform sampler2D tOsd;
-      uniform float uTime;
+      uniform float uFrame;
       uniform float uFull;
+      uniform float uCaptionAlpha;
       varying vec2 vUv;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
+      float h12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
+      // Smooth ACES filmic shoulder so bright daytime sun / monsoon glass doors roll off naturally
+      vec3 filmicSrgb(vec3 hdr) {
+        vec3 x = max(hdr * 0.86, vec3(0.0));
+        vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+        return pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
       }
 
       void main() {
         vec2 cellUv = mix(fract(vUv * 4.0), vUv, uFull);
         vec2 cellId = floor(vUv * 4.0);
 
-        // Subtle 2.8mm security dome barrel fisheye per feed (scaled slightly inward so corners never smear!)
+        // Authentic 2.8mm dome barrel curvature
         vec2 cc = cellUv * 2.0 - 1.0;
         float r2 = dot(cc, cc);
-        vec2 warpedCell = (cc * (0.92 + 0.065 * r2)) * 0.5 + 0.5;
-        vec2 sampleUv = mix((cellId + clamp(warpedCell, 0.002, 0.998)) / 4.0, clamp(warpedCell, 0.002, 0.998), uFull);
+        vec2 warpedCell = (cc * (0.935 + 0.062 * r2)) * 0.5 + 0.5;
+        vec2 clampedCell = clamp(warpedCell, 0.002, 0.998);
+        vec2 sampleUv = mix((cellId + clampedCell) / 4.0, clampedCell, uFull);
 
-        // Subtle H.264 chroma offset & slight luma softness (authentic 2018 D1/720p CCTV)
-        float dx = mix(0.0007, 0.0014, uFull);
-        float r = texture2D(tScene, sampleUv + vec2(dx, 0.0)).r;
-        float g = texture2D(tScene, sampleUv).g;
-        float b = texture2D(tScene, sampleUv - vec2(dx, 0.0)).b;
-        vec3 col = vec3(r, g, b);
+        // Filmic display sRGB sample + horizontal 4:2:0 HD-TVI chroma smear
+        vec3 srgbC = filmicSrgb(texture2D(tScene, sampleUv).rgb);
+        vec3 srgbL = filmicSrgb(texture2D(tScene, sampleUv - vec2(0.0014, 0.0)).rgb);
+        vec3 srgbR = filmicSrgb(texture2D(tScene, sampleUv + vec2(0.0014, 0.0)).rgb);
+        vec3 srgbBlur = (srgbL + srgbC * 2.0 + srgbR) * 0.25;
 
-        // Gentle security-camera contrast curve & slight desaturation
-        float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        col = mix(vec3(lum), col, 0.68);
-        col = pow(max(col, 0.0), vec3(1.06)) * 1.08;
+        const vec3 LW = vec3(0.299, 0.587, 0.114);
+        float Y = dot(srgbC, LW);
+        vec3 chroma = srgbBlur - dot(srgbBlur, LW);
+        vec3 col = Y + chroma * 0.74;
 
-        // Subtle horizontal interlace scanlines (far cleaner than harsh static snow)
-        float scan = 1.0 - 0.045 * sin(cellUv.y * mix(190.0, 440.0, uFull) * 3.14159);
-        col *= scan;
+        // Cheap 1/3" CMOS WDR auto-exposure: subtle lifted shadow floor & soft highlight knee
+        col = col * 1.12 - 0.004;
+        col = mix(vec3(0.032, 0.038, 0.038), vec3(1.0), clamp(col, 0.0, 1.0));
+        col = min(col * vec3(0.98, 1.0, 1.01), vec3(0.97));
+        col = pow(col, vec3(0.95));
 
-        // Low-amplitude sensor grain (keeps hooded silhouette & ATM crisp!)
-        float grain = (hash21(floor(sampleUv * vec2(420.0, 240.0)) + floor(uTime * 12.0)) - 0.5) * 0.045;
-        col += grain;
+        // Subtle H.264 16px macroblock flattening in deep shadows only
+        vec2 blkCenter = (floor(sampleUv * vec2(1280.0, 720.0) / 16.0) + 0.5) * 16.0 / vec2(1280.0, 720.0);
+        float blkY = dot(filmicSrgb(texture2D(tScene, blkCenter).rgb), LW);
+        float flatness = smoothstep(0.07, 0.0, abs(Y - blkY)) * smoothstep(0.26, 0.04, Y);
+        col = mix(col, col + (blkY - Y) * 0.38, flatness * 0.42);
 
-        // Dome-lens corner vignetting per feed
-        float vig = 1.0 - 0.24 * r2;
-        col *= vig;
+        // Luma-weighted fine CMOS grain (stronger in dark night tiles, clean in sunlit daytime tiles!)
+        vec2 np = floor(sampleUv * vec2(1280.0, 720.0));
+        float n = h12(np + uFrame * 17.31) + h12(np * 1.67 + uFrame * 3.13) - 1.0;
+        float nAmp = mix(0.018, 0.0035, smoothstep(0.04, 0.55, Y));
+        col += n * nAmp;
 
-        // Subtle DVR grid divider hairlines in 4x4 mode
+        // Dome lens corner falloff
+        col *= 1.0 - 0.20 * r2;
+
+        // Crisp dark DVR grid dividers in 4x4 multiview
         if (uFull < 0.5) {
-          float gx = step(0.006, cellUv.x) * step(cellUv.x, 0.994);
-          float gy = step(0.008, cellUv.y) * step(cellUv.y, 0.992);
+          float gx = step(0.0035, cellUv.x) * step(cellUv.x, 0.9965);
+          float gy = step(0.0055, cellUv.y) * step(cellUv.y, 0.9945);
           col *= gx * gy;
         }
 
-        // Composite crisp DVR OSD layer
+        // Composite crisp Hikvision DVR OSD in display space
         vec4 osd = texture2D(tOsd, vUv);
         col = mix(col, osd.rgb, osd.a);
-        gl_FragColor = vec4(col, 1.0);
-        #include <colorspace_fragment>
+
+        // Soft broadcast gradient scrim under full-screen Act 4 documentary lower-third
+        float scrim = smoothstep(0.36, 0.0, vUv.y) * uFull * uCaptionAlpha * 0.64;
+        col *= 1.0 - scrim;
+
+        // Convert back to calibrated linear below BloomEffect threshold (1.45) for AgX pipeline
+        vec3 outLin = pow(clamp(col, 0.0, 1.0), vec3(2.2)) * 1.12;
+        gl_FragColor = vec4(outLin, 1.0);
       }
     `,
     toneMapped: false,
@@ -530,125 +922,192 @@ export function buildCctvGridStage(renderer: THREE.WebGLRenderer, _textures: Sc0
   quad.position.set(0, 0, 0);
   group.add(quad);
 
-  const renderBooth = (city: CityFeed, f: number, full: boolean) => {
-    const t = f / 24;
-    wallMat.color.set(city.wallCol);
-    trimMat.color.set(city.trimCol);
-    jacketMat.color.set(city.jacketCol);
-    const mTex = marqueeTextures[city.seed - 1];
-    marqueeMat.map = mTex;
-    marqueeMat.emissiveMap = mTex;
-    marqueeMat.needsUpdate = true;
+  // Documentary Act 4 lower-third caption fading in over full-screen CH16 ATM MUMBAI (f134-f192)
+  const caption = makeCaption(bag, [
+    '18 ARRESTED IN INDIA · CASH MULES',
+    'A waiter, a driver, a shoemaker, a pharmacy graduate — paid to withdraw on cloned cards',
+    'Pune Police Cyber Chargesheet (Dec 2018) · Bombay High Court Bail Orders',
+  ]);
+  group.add(caption.plane);
 
-    boothLight.color.setRGB(city.gradeTint[0], city.gradeTint[1], city.gradeTint[2]);
-    boothLight.intensity = 9.0 + hash(city.seed * 4.1) * 2.2;
-    // Keep split AC unit on the wall opposite the overhead corner dome camera so it never crowds the lens
-    acUnit.position.x = -city.mirror * (BW / 2 - 0.11);
-    acUnit.scale.x = city.mirror;
+  // =========================================================================
+  // 4. PER-CITY SCENE 02 CONFIGURATION + REAL SOLAR TIME-OF-DAY LIGHTING
+  // =========================================================================
+  const configureCityBooth = (city: CityFeed, f: number, full: boolean) => {
+    currentFullScreenMode = full;
+    const sol = SOLAR_SPECS[city.solar];
 
-    // 10-second deterministic transaction cycle offset per city
-    const cyc = ((t + city.seed * 0.68) % 10) / 10;
-    const approaching = cyc < 0.14;
-    const leaving = cyc > 0.88;
-    const walkIn = approaching ? cyc / 0.14 : 1;
-    const walkOut = leaving ? (cyc - 0.88) / 0.12 : 0;
+    // Color-grade Scene 02's ACP surround, booth plaster walls & vitrified floor tiles
+    palette.cosmosKioskNavy.color.set(city.kioskCol);
+    palette.slateWall.color.set(city.wallCol);
+    palette.slateFloor.color.set(city.floorCol);
 
-    // Person stands squarely in front of ATM (-BD/2 + 0.34 + 0.56 = -0.35), walking in/out along Z
-    const standZ = -0.32;
-    const pz = approaching
-      ? THREE.MathUtils.lerp(0.55, standZ, walkIn)
-      : leaving
-        ? THREE.MathUtils.lerp(standZ, 0.65, walkOut)
-        : standZ;
-    person.position.set(0.03 * city.mirror, 0, pz);
-    person.rotation.y = leaving ? Math.PI : (hash(city.seed * 2.3) - 0.5) * 0.16;
-
-    // Subtle leg stride when walking vs relaxed stance at ATM
-    const stride = approaching || leaving ? Math.sin(t * 7.5 + city.seed) * 0.36 : 0;
-    leftLeg.rotation.x = stride;
-    rightLeg.rotation.x = -stride;
-
-    // Natural head & shoulder posture: leaning slightly in toward screen/keypad, glancing once toward door
-    upperBody.rotation.x = approaching || leaving ? -0.03 : -0.07;
-    headGroup.rotation.x = approaching || leaving ? -0.05 : -0.22;
-    headGroup.rotation.y = !approaching && !leaving && cyc > 0.64 && cyc < 0.76
-      ? Math.sin(((cyc - 0.64) / 0.12) * Math.PI) * 0.42 * city.mirror
-      : 0;
-
-    // Articulated arms: POSITIVE rotation.x swings -Y arms FORWARD (-Z) toward ATM PIN pad & cash slot!
-    const takingCash = cyc > 0.52 && cyc < 0.84;
-    if (approaching || leaving) {
-      rightShoulder.rotation.set(stride * 0.5, 0, -0.06);
-      rightElbow.rotation.set(0.24, 0, 0);
-      leftShoulder.rotation.set(-stride * 0.5, 0, 0.06);
-      leftElbow.rotation.set(0.24, 0, 0);
-    } else if (takingCash) {
-      const reach = Math.sin(Math.min(1, (cyc - 0.52) / 0.28) * Math.PI);
-      rightShoulder.rotation.set(0.45 + reach * 0.26, 0.16, -0.08);
-      rightElbow.rotation.set(0.62 - reach * 0.18, 0, 0);
-      leftShoulder.rotation.set(0.42, -0.18, 0.08);
-      leftElbow.rotation.set(0.84, 0, 0);
+    // Swap backlit header topper (CH16 Mumbai displays Scene 02's authentic Cosmos Bank topper!)
+    const topper = intlToppers[city.seed - 1];
+    if (topper) {
+      intlTopperMesh.visible = true;
+      intlTopperMat.map = topper.map;
+      intlTopperMat.emissiveMap = topper.emissiveMap;
+      intlTopperMat.needsUpdate = true;
     } else {
-      // Typing PIN / selecting amount
-      const tap = Math.sin(t * 9.0 + city.seed * 2.0) * 0.05;
-      rightShoulder.rotation.set(0.42 + tap, 0.2, -0.06);
-      rightElbow.rotation.set(0.88 - tap, 0, 0);
-      leftShoulder.rotation.set(0.32, -0.16, 0.1);
-      leftElbow.rotation.set(0.7, 0, 0);
+      intlTopperMesh.visible = false;
     }
 
-    // Dispensed cash emerges right before takingCash
-    const cashOut = cyc > 0.46 && cyc < 0.68;
-    dispensedCash.visible = cashOut;
-    dispensedCash.position.z = 0.325 + (cashOut ? Math.min(1, (cyc - 0.46) / 0.08) * 0.042 : 0);
+    // Drive Scene 02's exact 288-frame mechanical ATM + passing-traffic state
+    const sc02Frame = full
+      ? 144 + ((f - 128) / 64) * 104
+      : 1 + ((f * 1.15 + city.frameOffset) % 287);
+    const sc02State = evaluateSc02State(sc02Frame);
 
-    // Ceiling corner security dome camera perspective (slightly unique per booth!)
-    const camElev = 2.42 + (hash(city.seed * 6.1) - 0.5) * 0.12;
-    const camZ = 0.92 + (hash(city.seed * 3.7) - 0.5) * 0.18;
-    bCam.position.set(0.84 * city.mirror, camElev, camZ);
-    bCam.lookAt(-0.04 * city.mirror, full ? 1.06 : 1.0, -0.62);
-    bCam.fov = full ? 58 : 65;
+    vestibuleSet.updateEnvironment(sc02State);
+    atmRig.update(sc02State);
+
+    clonedCard.position.set(sc02State.cardPos[0], sc02State.cardPos[1], sc02State.cardPos[2]);
+    clonedCard.visible = sc02State.cardVisible;
+
+    // Apply astronomically accurate local solar lighting (pre-dawn / daylight / desert sun /
+    // Mumbai monsoon afternoon / golden hour / sunset dusk / Tokyo twilight night!)
+    ambientFloor.color.set(sol.ambientCol);
+    ambientFloor.intensity = sol.ambientInt;
+
+    hemiLight.color.set(sol.hemiSkyCol);
+    hemiLight.groundColor.set(sol.hemiGroundCol);
+    hemiLight.intensity = sol.hemiInt;
+
+    boothFog.color.set(sol.fogCol);
+    booth.environmentIntensity = sol.envIntensity;
+
+    ceilingTrofferKey.color.setRGB(city.trofferTint[0], city.trofferTint[1], city.trofferTint[2]);
+    ceilingTrofferKey.intensity = sol.trofferInt * sc02State.ceilingBallastShimmer;
+
+    exteriorSolarKey.color.set(sol.extKeyCol);
+    exteriorSolarKey.intensity = sol.extKeyInt;
+    exteriorSolarKey.position.set(sol.extKeyPos[0], sol.extKeyPos[1], sol.extKeyPos[2]);
+    exteriorSolarKey.target.position.set(sol.extKeyTarget[0], sol.extKeyTarget[1], sol.extKeyTarget[2]);
+    exteriorSolarKey.target.updateMatrixWorld();
+
+    doorWallBounce.color.set(sol.doorBounceCol);
+    doorWallBounce.intensity = sol.doorBounceInt;
+
+    giFloorBounce.color.set(sol.giFloorCol);
+    giFloorBounce.intensity = sol.giFloorInt;
+
+    if (doorRectLight) {
+      doorRectLight.color.set(sol.doorGlassEmissive);
+      doorRectLight.intensity = sol.doorGlassEmissiveInt * 2.0;
+    }
+
+    // Override Scene 02's frosted glass door & exterior street backdrop for real day vs night!
+    // Use Cosmos Co-op Bank door texture exclusively on CH16 MUMBAI; generic 24H ATM glass door elsewhere.
+    if (doorGlassMat) {
+      const targetDoorTex = city.useCosmosTopper ? cosmosFrostedDoorTex : genericFrostedDoorTex;
+      if (doorGlassMat.map !== targetDoorTex) {
+        doorGlassMat.map = targetDoorTex;
+        doorGlassMat.emissiveMap = targetDoorTex;
+        doorGlassMat.needsUpdate = true;
+      }
+      doorGlassMat.emissive.set(sol.doorGlassEmissive);
+      doorGlassMat.emissiveIntensity =
+        sol.doorGlassEmissiveInt + sc02State.headlightIntensity * 0.35 * sol.headlightMul;
+    }
+    if (streetBackdropMat) {
+      streetBackdropMat.color.set(sol.streetBackdropCol);
+      streetBackdropMat.emissive.set(sol.streetBackdropEmissive);
+      streetBackdropMat.emissiveIntensity = sol.streetBackdropEmissiveInt;
+    }
+    if (streetGroundMat) {
+      streetGroundMat.color.set(sol.streetGroundCol);
+    }
+    if (sodiumLampObj) sodiumLampObj.visible = sol.showNightLamps;
+    if (wetSodiumStreakObj) wetSodiumStreakObj.visible = sol.showNightLamps;
+    if (passingCarObj) passingCarObj.visible = sol.headlightMul > 0.1;
+
+    // Passing headlights scaled by time of day (zero in blazing midday, active in dawn/twilight)
+    passingHeadlight.position.x = THREE.MathUtils.lerp(1.48, -1.22, sc02State.headlightProgress);
+    passingHeadlight.target.position.x = THREE.MathUtils.lerp(0.28, -1.08, sc02State.headlightProgress);
+    passingHeadlight.target.updateMatrixWorld();
+    passingHeadlight.intensity = sc02State.headlightIntensity * 14.0 * sol.headlightMul;
+    passingTaillight.intensity = sc02State.taillightIntensity * 2.8 * sol.headlightMul;
+
+    slotLedLight.color.copy(sc02State.ledIsVermilion ? vermilionColor : atmGreenColor);
+    slotLedLight.intensity = sc02State.slotLightIntensity * 0.95;
+    cashBayLight.intensity = sc02State.cashBayLightIntensity * 1.15;
+    screenGlowLight.color.copy(
+      sc02State.screenPhase === 'override' ? screenOverrideColor : screenCoolColor,
+    );
+    screenGlowLight.intensity = sc02State.screenPhase === 'override' ? 0.92 : 0.84;
+
+    // Distinct authentic high-corner ceiling dome perspectives across the 16 feeds
+    if (full) {
+      // Hero CH16 ATM MUMBAI full-screen dome framing (Scene 02 CAM_04 composition)
+      bCam.position.set(0.72, 2.34, 0.90);
+      bCam.lookAt(-0.62, 1.04, -0.14);
+      bCam.fov = 58;
+    } else if (city.dome === 'dome_left') {
+      bCam.position.set(0.80, 2.44, 0.96);
+      bCam.lookAt(-0.54, 0.96, -0.18);
+      bCam.fov = 62 + city.fovDelta;
+    } else if (city.dome === 'dome_right') {
+      bCam.position.set(0.78, 2.42, -0.88);
+      bCam.lookAt(-0.60, 1.00, 0.14);
+      bCam.fov = 60 + city.fovDelta;
+    } else {
+      bCam.position.set(0.24, 2.16, 0.68);
+      bCam.lookAt(-0.78, 1.12, -0.06);
+      bCam.fov = 54 + city.fovDelta;
+    }
     bCam.updateProjectionMatrix();
   };
 
-  let lastFrame = -1;
+  // =========================================================================
+  // 5. DETERMINISTIC PER-FRAME RENDER + HIKVISION DVR OSD
+  // =========================================================================
   const update = (f: number) => {
     const fi = Math.round(f);
     if (fi === lastFrame) return;
     lastFrame = fi;
 
-    const full = f >= 150;
-    const t = f / 24;
-    wallMatShader.uniforms.uTime.value = t;
+    const full = f >= 128;
+    const selectingCh16 = f >= 106 && f < 128;
+    wallMatShader.uniforms.uFrame.value = fi;
     wallMatShader.uniforms.uFull.value = full ? 1 : 0;
+    wallMatShader.uniforms.uCaptionAlpha.value = smooth(134, 148, f) * (1 - smooth(184, 192, f));
 
     const prevTarget = renderer.getRenderTarget();
     const prevAuto = renderer.autoClear;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
     const prevVp = new THREE.Vector4();
     const prevSc = new THREE.Vector4();
     const prevScTest = renderer.getScissorTest();
     renderer.getViewport(prevVp);
     renderer.getScissor(prevSc);
 
+    ceilingTrofferKey.castShadow = full;
+    renderer.shadowMap.autoUpdate = full;
+    if (full) renderer.shadowMap.needsUpdate = true;
+
     renderer.setRenderTarget(rt);
     renderer.setScissorTest(true);
     renderer.autoClear = false;
-    renderer.setViewport(0, 0, 1280, 720);
-    renderer.setScissor(0, 0, 1280, 720);
+    renderer.setViewport(0, 0, rtW, rtH);
+    renderer.setScissor(0, 0, rtW, rtH);
     renderer.clear(true, true, false);
 
     if (full) {
-      renderBooth(CITIES[15], f, true);
+      renderer.setViewport(0, 0, rtW, rtH);
+      renderer.setScissor(0, 0, rtW, rtH);
+      configureCityBooth(CITIES[15], f, true);
       renderer.render(booth, bCam);
     } else {
-      const cw = 1280 / 4;
-      const ch = 720 / 4;
+      const cw = rtW / 4;
+      const ch = rtH / 4;
       for (let i = 0; i < 16; i++) {
         const col = i % 4;
-        const row = 3 - Math.floor(i / 4);
+        const row = 3 - Math.floor(i / 4); // WebGL y=0 is bottom
         renderer.setViewport(col * cw, row * ch, cw, ch);
         renderer.setScissor(col * cw, row * ch, cw, ch);
-        renderBooth(CITIES[i], f, false);
+        renderer.clearDepth();
+        configureCityBooth(CITIES[i], f, false);
         renderer.render(booth, bCam);
       }
     }
@@ -658,67 +1117,69 @@ export function buildCctvGridStage(renderer: THREE.WebGLRenderer, _textures: Sc0
     renderer.setScissor(prevSc);
     renderer.setScissorTest(prevScTest);
     renderer.autoClear = prevAuto;
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
 
-    // Draw crisp DVR OSD layer (timestamps, city channel IDs, blinking REC indicator)
-    ox.clearRect(0, 0, 1280, 720);
-    const recBlink = Math.floor(t * 1.4) % 2 === 0;
+    // Authentic 2018 Hikvision / CP Plus DVR OSD
+    ox.clearRect(0, 0, 1920, 1080);
+    const baseSec = 15 * 3600 + 14 * 60 + 4 + Math.floor(f / 24);
+    const pad2 = (n: number) => String(n).padStart(2, '0');
     const drawOsd = (i: number, x: number, y: number, w: number, h: number, big: boolean) => {
-      const c = CITIES[i];
-      const baseUtcSec = 9 * 3600 + 48 * 60 + ((i * 73) % 1400) + Math.floor(t);
-      const localSec = ((baseUtcSec + c.utcOffMin * 60) % 86400 + 86400) % 86400;
-      const hh = Math.floor(localSec / 3600);
-      const mm = Math.floor((localSec % 3600) / 60);
-      const ss = localSec % 60;
-      const stamp = `11-08-2018  ${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
-      const chLabel = `CH${pad2(i + 1)}  ${big ? 'ATM ' : ''}${c.city}`;
+      const city = CITIES[i];
+      const totalSec = ((baseSec + city.tzOffsetMin * 60) % 86400 + 86400) % 86400;
+      const hh = Math.floor(totalSec / 3600);
+      const mm = Math.floor((totalSec % 3600) / 60);
+      const ss = totalSec % 60;
+      const stamp = `11-08-2018 Sat  ${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+      const chLabel = big ? 'CH16   COSMOS ATM MUMBAI' : `${city.ch}  ${city.city}`;
 
-      const fs = big ? 22 : 13;
-      const pad = big ? 18 : 8;
-      ox.font = `700 ${fs}px "IBM Plex Mono", "Courier New", monospace`;
+      const sz = big ? 38 : 20;
+      const pad = big ? 38 : 14;
+      ox.font = `700 ${sz}px "IBM Plex Mono", "Courier New", monospace`;
+      ox.lineWidth = big ? 6 : 3.5;
+      ox.lineJoin = 'round';
+      ox.strokeStyle = 'rgba(10, 12, 16, 0.88)';
+      ox.fillStyle = 'rgba(242, 245, 248, 0.96)';
 
-      // Subtle translucent dark backing bars so OSD always reads crisply
-      const stampW = ox.measureText(stamp).width + (big ? 16 : 10);
-      ox.fillStyle = 'rgba(6, 8, 12, 0.56)';
-      ox.fillRect(x + pad - 4, y + pad - 2, stampW, fs + 7);
-      ox.fillStyle = '#e8ecf2';
       ox.textAlign = 'left';
       ox.textBaseline = 'top';
-      ox.fillText(stamp, x + pad + 2, y + pad + 1);
+      ox.strokeText(stamp, x + pad, y + pad);
+      ox.fillText(stamp, x + pad, y + pad);
 
-      // Blinking red REC indicator top-right
-      if (recBlink) {
-        const recR = big ? 6 : 3.5;
-        ox.fillStyle = '#e62e26';
-        ox.beginPath();
-        ox.arc(x + w - pad - (big ? 58 : 34), y + pad + fs * 0.52, recR, 0, Math.PI * 2);
-        ox.fill();
-        ox.fillStyle = '#f2dede';
-        ox.textAlign = 'right';
-        ox.fillText('REC', x + w - pad, y + pad + 1);
-      }
-
-      // Channel & city bottom-right
-      const chW = ox.measureText(chLabel).width + (big ? 16 : 10);
-      ox.fillStyle = 'rgba(6, 8, 12, 0.58)';
-      ox.fillRect(x + w - pad - chW + 4, y + h - pad - fs - 5, chW, fs + 7);
-      ox.fillStyle = '#edf1f6';
       ox.textAlign = 'right';
-      ox.textBaseline = 'bottom';
-      ox.fillText(chLabel, x + w - pad - 2, y + h - pad);
+      if (big) {
+        ox.textBaseline = 'top';
+        ox.strokeText(chLabel, x + w - pad, y + pad);
+        ox.fillText(chLabel, x + w - pad, y + pad);
+      } else {
+        ox.textBaseline = 'bottom';
+        ox.strokeText(chLabel, x + w - pad, y + h - pad);
+        ox.fillText(chLabel, x + w - pad, y + h - pad);
+      }
     };
 
     if (full) {
-      drawOsd(15, 0, 0, 1280, 720, true);
+      drawOsd(15, 0, 0, 1920, 1080, true);
     } else {
-      const cw = 320, ch = 180;
+      const cw = 480;
+      const ch = 270;
       for (let i = 0; i < 16; i++) {
         drawOsd(i, (i % 4) * cw, Math.floor(i / 4) * ch, cw, ch, false);
+      }
+      if (selectingCh16) {
+        const pulse = 0.65 + 0.35 * Math.sin((f - 106) * 0.65);
+        ox.strokeStyle = `rgba(220, 42, 32, ${pulse.toFixed(2)})`;
+        ox.lineWidth = 4;
+        ox.strokeRect(3 * cw + 3, 3 * ch + 3, cw - 6, ch - 6);
       }
     }
     osdTex.needsUpdate = true;
   };
 
-  // Frame the DVR monitor quad cleanly full-frame (zero black borders)
+  const afterCamera = (f: number, cam: THREE.Camera) => {
+    const op = smooth(134, 148, f) * (1 - smooth(184, 192, f));
+    caption.place(cam, op);
+  };
+
   const pose = (): Sc05CameraPose => {
     const fov = 30;
     const d = 0.5 / Math.tan(THREE.MathUtils.degToRad(fov / 2));
@@ -735,14 +1196,14 @@ export function buildCctvGridStage(renderer: THREE.WebGLRenderer, _textures: Sc0
     };
   };
 
-  group.visible = false;
-  return {
-    group,
-    scale: 'table',
-    background: new THREE.Color('#000000'),
-    fog: null,
-    update,
-    pose,
-    dispose: () => disposables.forEach((d) => d.dispose()),
+  const dispose = () => {
+    abortController.abort();
+    pbrAssets?.disposeAll();
+    fallbackEnv.dispose();
+    sc02Textures.disposeAll();
+    palette.disposeAll();
+    bag.dispose();
   };
+
+  return { group, scale: 'room', update, afterCamera, pose, dispose };
 }

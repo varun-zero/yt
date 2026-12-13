@@ -179,8 +179,8 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
   baseCanvas.height = baseH;
   const bCtx = baseCanvas.getContext('2d')!;
 
-  // Deep slate-charcoal archival ocean (#14181e) so warm 2900K light doesn't turn it muddy brown
-  bCtx.fillStyle = '#14181e';
+  // Deep nocturnal charcoal-slate archival ocean (#0d1116)
+  bCtx.fillStyle = '#0d1116';
   bCtx.fillRect(0, 0, baseW, baseH);
 
   // Subtle organic archival cotton-paper radial tone & fiber tooth
@@ -192,8 +192,8 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
     baseH * 0.5,
     baseW * 0.68,
   );
-  vig.addColorStop(0, 'rgba(30, 36, 44, 0.28)');
-  vig.addColorStop(1, 'rgba(8, 10, 14, 0.42)');
+  vig.addColorStop(0, 'rgba(26, 31, 38, 0.24)');
+  vig.addColorStop(1, 'rgba(5, 7, 10, 0.48)');
   bCtx.fillStyle = vig;
   bCtx.fillRect(0, 0, baseW, baseH);
 
@@ -201,13 +201,13 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
   for (let i = 0; i < 6500; i++) {
     const sx = ((i * 7919) % baseW);
     const sy = ((i * 3571 + i * i * 13) % baseH);
-    const alpha = 0.015 + ((i * 29) % 10) * 0.002;
+    const alpha = 0.014 + ((i * 29) % 10) * 0.002;
     bCtx.fillStyle = i % 2 === 0 ? `rgba(218, 214, 206, ${alpha})` : `rgba(6, 8, 11, ${alpha})`;
     bCtx.fillRect(sx, sy, 2 + (i % 3), 1 + (i % 2));
   }
 
   // Subtle vintage archival graticule (every 30 deg lon, 20 deg lat)
-  bCtx.strokeStyle = 'rgba(155, 166, 178, 0.10)';
+  bCtx.strokeStyle = 'rgba(150, 160, 174, 0.09)';
   bCtx.lineWidth = 1.1;
   for (let lon = -150; lon <= 150; lon += 30) {
     const [x] = lonLatToCanvas(lon, 0, baseW, baseH);
@@ -224,23 +224,31 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
     bCtx.stroke();
   }
 
-  // Subtle coastal halo under landmasses
+  // Subtle coastal halo under landmasses (dark-lit matte archival paper stock)
   bCtx.save();
   bCtx.beginPath();
   for (const f of features) traceFeature(bCtx, f, baseW, baseH);
-  bCtx.strokeStyle = 'rgba(8, 10, 13, 0.62)';
-  bCtx.lineWidth = 4.5;
+  bCtx.strokeStyle = 'rgba(5, 7, 10, 0.78)';
+  bCtx.lineWidth = 4.8;
   bCtx.stroke();
-  bCtx.fillStyle = '#474c54';
+  bCtx.fillStyle = '#3d4147';
   bCtx.fill();
   bCtx.restore();
 
-  // Crisp hairline country borders (#6c727b)
+  // Subtle cotton-rag fiber weave across landmasses so multiplicative crimson ink shows authentic paper grain
+  for (let i = 0; i < 4200; i++) {
+    const fx = ((i * 6311 + 913) % baseW);
+    const fy = ((i * 2909 + i * i * 7) % baseH);
+    bCtx.fillStyle = i % 2 === 0 ? 'rgba(224, 218, 208, 0.026)' : 'rgba(6, 8, 10, 0.036)';
+    bCtx.fillRect(fx, fy, 4 + (i % 5), 1);
+  }
+
+  // Crisp hairline country borders (#646a73)
   bCtx.save();
   bCtx.beginPath();
   for (const f of features) traceFeature(bCtx, f, baseW, baseH);
-  bCtx.strokeStyle = '#6c727b';
-  bCtx.lineWidth = 1.3;
+  bCtx.strokeStyle = '#646a73';
+  bCtx.lineWidth = 1.35;
   bCtx.lineJoin = 'round';
   bCtx.stroke();
   bCtx.restore();
@@ -381,11 +389,20 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
       lCtx.fillText(text, px + dx, py + dy);
     };
 
-    if (spread.india > 0.08) stampLabel('PUNE', 73.85, 18.52, -32, 34, true);
+    if (spread.india > 0.08) stampLabel('PUNE', 73.85, 18.52, -34, 34, true);
     if (spread.canada > 0.08) stampLabel('CANADA', -98.0, 56.5, 0, 0);
     if (spread.uk > 0.08) stampLabel('UK', -2.2, 54.0, -34, -14);
     if (spread.russia > 0.08) stampLabel('RUSSIA', 84.0, 62.0, 0, 0);
-    if (spread.hongKong > 0.08) stampLabel('HONG KONG', 114.16, 22.31, 86, 12, true);
+    if (spread.hongKong > 0.08) {
+      const [hkx, hky] = lonLatToCanvas(114.16, 22.31, labelW, labelH);
+      lCtx.strokeStyle = 'rgba(218, 206, 192, 0.65)';
+      lCtx.lineWidth = 1.5;
+      lCtx.beginPath();
+      lCtx.moveTo(hkx + 12, hky);
+      lCtx.lineTo(hkx + 36, hky + 6);
+      lCtx.stroke();
+      stampLabel('HONG KONG', 114.16, 22.31, 104, 14, true);
+    }
     labelTex.needsUpdate = true;
   };
 
@@ -424,6 +441,7 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
     metalness: 0.0,
   });
   material.userData.photoreal = false;
+  material.userData.skipPaperTint = true;
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -524,10 +542,10 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
           // Target 5: Hong Kong
           vec2 bHk  = evalBloodFront(vBloodUv, uSeedHk, uHongKong, 0.055, nCoarse, nFine);
 
-          // Target 6: 23-country wave across USA, Europe, Middle East, Asia-Pacific & Australia
-          vec2 bW1a = evalBloodFront(vBloodUv, vec2(0.24, 0.70), uWave1, 0.34, nCoarse, nFine);
-          vec2 bW1b = evalBloodFront(vBloodUv, vec2(0.51, 0.76), uWave1, 0.22, nCoarse, nFine);
-          vec2 bW1c = evalBloodFront(vBloodUv, vec2(0.64, 0.60), uWave1, 0.18, nCoarse, nFine);
+          // Target 6: 23-country wave across USA (incl. Alaska), Europe, Middle East, Asia-Pacific & Australia
+          vec2 bW1a = evalBloodFront(vBloodUv, vec2(0.24, 0.70), uWave1, 0.48, nCoarse, nFine);
+          vec2 bW1b = evalBloodFront(vBloodUv, vec2(0.51, 0.76), uWave1, 0.24, nCoarse, nFine);
+          vec2 bW1c = evalBloodFront(vBloodUv, vec2(0.64, 0.60), uWave1, 0.19, nCoarse, nFine);
           vec2 bW1  = max(bW1a, max(bW1b, bW1c));
 
           vec2 bW2a = evalBloodFront(vBloodUv, vec2(0.53, 0.84), uWave2, 0.24, nCoarse, nFine);
@@ -548,11 +566,16 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
           fillSum = max(fillSum, bW2.x  * mB.b);
           fillSum = max(fillSum, bW3.x  * mB.a);
 
-          // Organic fBm-feathered capillary ink blot strictly around tiny Hong Kong (NO geometric ring!)
+          // Localized arterial crimson ink blot + subtle capillary ink ring around Hong Kong (ZERO neon glow)
           vec2 hkDelta = (vBloodUv - uSeedHk) * vec2(1.765, 1.0);
-          float hkDist = length(hkDelta) + (nCoarse - 0.5) * 0.012 + (nFine - 0.5) * 0.005;
-          float hkBlot = smoothstep(0.022, 0.004, hkDist) * smoothstep(0.05, 0.85, uHongKong) * 0.92;
-          fillSum = max(fillSum, hkBlot);
+          float hkRad = length(hkDelta);
+          float hkDist = hkRad + (nCoarse - 0.5) * 0.010 + (nFine - 0.5) * 0.004;
+          float hkReveal = smoothstep(0.05, 0.85, uHongKong);
+          float hkBlot = smoothstep(0.016, 0.003, hkDist) * hkReveal * 0.94;
+          float hkRingR = mix(0.012, 0.026, smoothstep(0.10, 0.95, uHongKong));
+          float hkRingDist = abs(hkRad + (nFine - 0.5) * 0.0035 - hkRingR);
+          float hkRing = (1.0 - smoothstep(0.0012, 0.0044, hkRingDist)) * hkReveal * 0.80;
+          fillSum = max(fillSum, max(hkBlot, hkRing));
 
           float wetSum = 0.0;
           wetSum = max(wetSum, bInd.y * mA.r);
@@ -563,23 +586,28 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
           wetSum = max(wetSum, bW1.y  * mB.g);
           wetSum = max(wetSum, bW2.y  * mB.b);
           wetSum = max(wetSum, bW3.y  * mB.a);
+          wetSum = max(wetSum, hkRing * 0.35);
 
           bsStainTotal = clamp(fillSum, 0.0, 1.0);
           bsWetRimTotal = clamp(wetSum, 0.0, 1.0);
 
-          // Deep arterial oxblood crimson ink absorbed unevenly into cotton-rag paper fibers
-          float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          float borderDetail = clamp((luma - 0.02) * 4.2, 0.40, 1.25);
-          float blotch = smoothstep(0.22, 0.78, nVein);
-          vec3 deepOxblood = vec3(0.14, 0.005, 0.006) * (0.75 + 0.45 * blotch) * borderDetail;
-          vec3 arterialRed = vec3(0.32, 0.012, 0.010) * (0.80 + 0.35 * paperFiber) * borderDetail;
-          vec3 wetRimColor = vec3(0.07, 0.002, 0.003) * borderDetail;
+          // Deep arterial oxblood crimson ink (#6E0C0A -> #9B1410 calibrated under warm 2900K + AgX)
+          // Multiplicatively soaked into the matte paper grain, graticule & hairline borders (ZERO neon glow)
+          float paperLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float paperGrain = clamp((paperLuma / 0.052) * (0.84 + 0.30 * paperFiber), 0.44, 1.24);
+          float blotch = smoothstep(0.18, 0.82, nVein);
+          vec3 crimsonDeep = vec3(0.064, 0.0014, 0.0012); // deep #6E0C0A oxblood under 2900K lamp + AgX
+          vec3 crimsonRich = vec3(0.168, 0.0032, 0.0024); // rich #9B1410 arterial crimson under 2900K lamp + AgX
+          vec3 wetRimDark  = vec3(0.028, 0.0006, 0.0006);
 
-          vec3 inkColor = mix(deepOxblood, arterialRed, 0.42 + 0.44 * blotch);
-          inkColor = mix(inkColor, wetRimColor, bsWetRimTotal * 0.82);
+          vec3 inkPigment = mix(crimsonDeep, crimsonRich, 0.34 + 0.56 * blotch);
+          inkPigment = mix(inkPigment, wetRimDark, bsWetRimTotal * 0.82);
 
-          vec3 soaked = mix(diffuseColor.rgb * vec3(0.45, 0.08, 0.07), inkColor, 0.88);
-          diffuseColor.rgb = mix(diffuseColor.rgb, soaked, bsStainTotal * 0.96);
+          // Multiplicative ink absorption into paper substrate so underlying grain & borders remain crisp
+          vec3 soakedPaper = inkPigment * paperGrain;
+          vec3 mulBlend = diffuseColor.rgb * mix(vec3(1.0), vec3(0.32, 0.04, 0.035), bsStainTotal);
+          vec3 finalStained = mix(mulBlend, soakedPaper, 0.88);
+          diffuseColor.rgb = mix(diffuseColor.rgb, finalStained, bsStainTotal * 0.96);
 
           vec4 lbl = texture2D(uLabelTex, vBloodUv);
           diffuseColor.rgb = mix(diffuseColor.rgb, lbl.rgb, lbl.a);
@@ -588,12 +616,12 @@ export function createBloodSpreadWorldMap(maxAniso: number): BloodSpreadMapHandl
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.64, bsStainTotal * 0.38);
-        roughnessFactor = mix(roughnessFactor, 0.30, bsWetRimTotal * 0.95);`,
+        roughnessFactor = mix(roughnessFactor, 0.68, bsStainTotal * 0.34);
+        roughnessFactor = mix(roughnessFactor, 0.34, bsWetRimTotal * 0.90);`,
       );
   };
 
-  material.customProgramCacheKey = () => 'sc05_blood_spread_map_v2';
+  material.customProgramCacheKey = () => 'sc05_blood_spread_map_v4';
 
   const update = (spread: Sc05MapSpreadState) => {
     uniforms.uIndia.value = spread.india;

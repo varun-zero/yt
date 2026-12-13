@@ -185,6 +185,8 @@ export class ForensicDeskEngine {
   private savedEnvIntensity: number | null = null;
   private readonly spaceColor = new THREE.Color('#010204');
   private readonly roomColor = new THREE.Color('#090b0e');
+  private readonly defaultLampColor = new THREE.Color('#ffdcb4');
+  private readonly bloodMapLampColor = new THREE.Color('#ffb86c');
   private vignetteEffect: VignetteEffect | null = null;
 
   private textures: Sc05Textures;
@@ -300,7 +302,7 @@ export class ForensicDeskEngine {
     // white; a faint cool multiply cancels the yellow baked into the canvas textures.
     this.rig.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (!m || !m.map || !(m.map as THREE.CanvasTexture).isCanvasTexture || m.userData.paperTint) return;
+      if (!m || !m.map || !(m.map as THREE.CanvasTexture).isCanvasTexture || m.userData.paperTint || m.userData.skipPaperTint) return;
       if (m.map === this.textures.kraftEnvelopeTex) return; // kraft stays kraft-brown
       m.userData.paperTint = true;
       m.color.multiply(new THREE.Color('#eaedf1'));
@@ -653,7 +655,11 @@ export class ForensicDeskEngine {
         ? this.earth.pose(frameFloat)
         : evaluateSc05CameraPose(this.activeShotId, frameFloat);
 
-    // Update practical warm 2900K overhead architect desk lamp position, target & intensity
+    // Update practical overhead architect desk lamp position, target, temperature & intensity
+    const isBloodMap = this.activeShotId === 'shot_11_blood_map';
+    this.deskLampSpot.color.copy(isBloodMap ? this.bloodMapLampColor : this.defaultLampColor);
+    this.deskLampSpot.angle = isBloodMap ? 0.62 : 0.82;
+    this.deskLampSpot.penumbra = isBloodMap ? 0.72 : 0.85;
     this.deskLampSpot.position.set(...pose.lampPos);
     this.deskLampSpot.target.position.set(...pose.lampTarget);
     this.deskLampSpot.target.updateMatrixWorld();
@@ -662,7 +668,7 @@ export class ForensicDeskEngine {
     const lampDist = this.deskLampSpot.position.distanceTo(this.deskLampSpot.target.position);
     const normalizedIntensity = 12.2 * (lampDist * lampDist) * pose.lampIntensityMul;
     this.deskLampSpot.intensity = normalizedIntensity;
-    this.coolRimLight.intensity = 0.34 * (0.28 + 0.72 * pose.lampIntensityMul);
+    this.coolRimLight.intensity = (isBloodMap ? 0.22 : 0.34) * (0.28 + 0.72 * pose.lampIntensityMul);
 
     let targetFocusDist = pose.focusDistance;
     let targetFocusRange = pose.focusRange;

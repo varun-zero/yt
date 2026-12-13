@@ -296,8 +296,11 @@ export function buildForensicDeskScene(textures: Sc05Textures, maxAniso: number)
     return g;
   };
 
-  // === SHOT 01: GLSL Blood-Spread World Map (1.50m x 0.85m) ==================
-  const g01 = registerShot('shot_01_map_spread');
+  // === SHOT 01: Reserved slot (rendered via orbitalEarth.ts) =================
+  registerShot('shot_01_map_spread');
+
+  // === SHOT 11: Cold Open GLSL Blood-Spread World Map (1.50m x 0.85m) ========
+  const g11 = registerShot('shot_11_blood_map');
   const bloodMap: BloodSpreadMapHandle = createBloodSpreadWorldMap(maxAniso);
   const mapGeo = trackGeo(createCurledPaperGeometry(1.50, 0.85, 0.0018, 36, 22, 0.4));
   const mapMesh = new THREE.Mesh(mapGeo, bloodMap.material);
@@ -305,26 +308,26 @@ export function buildForensicDeskScene(textures: Sc05Textures, maxAniso: number)
   mapMesh.position.set(0, 0.001, 0);
   mapMesh.castShadow = true;
   mapMesh.receiveShadow = true;
-  g01.add(mapMesh);
+  g11.add(mapMesh);
 
   // Two turned-brass weights pinning the outer map corners
   const mapWeightTL = createBrassWeight(brassMat);
   mapWeightTL.position.set(-0.67, 0.0012, -0.355);
-  g01.add(mapWeightTL);
+  g11.add(mapWeightTL);
   const mapWeightBR = createBrassWeight(brassMat);
   mapWeightBR.position.set(0.67, 0.0012, 0.355);
-  g01.add(mapWeightBR);
+  g11.add(mapWeightBR);
 
   // Two archival tape strips on opposite diagonal corners
   const mapTapeTR = createTapeStrip(0.075, 0.018, tapeMat);
   mapTapeTR.position.set(0.735, 0.0024, -0.41);
   mapTapeTR.rotation.y = -0.68;
-  g01.add(mapTapeTR);
+  g11.add(mapTapeTR);
 
   const mapTapeBL = createTapeStrip(0.075, 0.018, tapeMat);
   mapTapeBL.position.set(-0.735, 0.0024, 0.41);
   mapTapeBL.rotation.y = -0.74;
-  g01.add(mapTapeBL);
+  g11.add(mapTapeBL);
 
   // === SHOT 02: FBI Confidential Alert & Kraft Clasp Envelope ================
   const g02 = registerShot('shot_02_fbi_alert');
@@ -654,7 +657,7 @@ export function buildForensicDeskScene(textures: Sc05Textures, maxAniso: number)
     if (state.shotId !== activeShotId) {
       setActiveShot(state.shotId);
     }
-    if (state.shotId === 'shot_01_map_spread') {
+    if (state.shotId === 'shot_11_blood_map' || state.shotId === 'shot_01_map_spread') {
       bloodMap.update(state.mapSpread);
     } else if (state.shotId === 'shot_02_fbi_alert') {
       textures.updateFbiAlert(state.fbiStampProgress);

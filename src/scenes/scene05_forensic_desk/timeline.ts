@@ -10,7 +10,8 @@ export type Sc05ShotId =
   | 'shot_07_mules_dossier'
   | 'shot_08_un_p51_macro'
   | 'shot_09_four_records'
-  | 'shot_10_verdict';
+  | 'shot_10_verdict'
+  | 'shot_11_blood_map';
 
 export type Sc05CameraMode = 'hero' | 'orbit';
 
@@ -110,7 +111,7 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
     id: 'shot_09_four_records',
     shortLabel: '09 Four Records',
     title: 'Four Records, One Trail',
-    beat: 'Act 5 · UN Panel / DHS-Treasury-FBI / Pune Police / Pune Court',
+    beat: 'Act 5 · UN Panel / US-CERT CISA / Pune Police / Pune Special Court',
     totalFrames: 192,
     durationSec: 8,
     lensMm: 52,
@@ -126,6 +127,16 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
     lensMm: 55,
     aperture: 'f/2.4',
   },
+  {
+    id: 'shot_11_blood_map',
+    shortLabel: '11 Blood Map',
+    title: 'Cold Open · Arterial Map Spread',
+    beat: 'Cold Open · India -> Canada -> UK -> Russia -> Hong Kong -> 28 Countries',
+    totalFrames: 288,
+    durationSec: 12,
+    lensMm: 42,
+    aperture: 'f/2.8',
+  },
 ];
 
 export const SC05_SHOT_MAP: Record<Sc05ShotId, Sc05ShotMeta> = Object.fromEntries(
@@ -136,6 +147,9 @@ export function resolveSc05ShotId(raw?: string | null): Sc05ShotId {
   if (!raw) return 'shot_01_map_spread';
   const norm = raw.trim().toLowerCase();
   if (norm in SC05_SHOT_MAP) return norm as Sc05ShotId;
+  if (norm === 'blood_map' || norm === 'cold_open_map' || norm === 'video_11') {
+    return 'shot_11_blood_map';
+  }
   const byIndex = SC05_SHOTS.find(
     (s, idx) => norm === String(idx + 1) || norm === `0${idx + 1}` || norm === `shot_${idx + 1}`,
   );
@@ -274,6 +288,57 @@ export function evaluateMapSpread(frameFloat: number): Sc05MapSpreadState {
   };
 }
 
+export function evaluateBloodMapSpread(frameFloat: number): Sc05MapSpreadState {
+  // Exact Cold Open narration timing (12s / 288 frames @ 24 fps):
+  // f001-f045: India (from Pune) -> f045-f085: Canada -> f085-f115: UK ->
+  // f115-f155: Russia -> f155-f185: Hong Kong -> f185-f260: 28-country wave -> f260-f288 settle
+  const india = smootherstep(1, 45, frameFloat);
+  const canada = smootherstep(45, 85, frameFloat);
+  const uk = smootherstep(85, 115, frameFloat);
+  const russia = smootherstep(115, 155, frameFloat);
+  const hongKong = smootherstep(155, 185, frameFloat);
+  const wave1 = smootherstep(185, 232, frameFloat);
+  const wave2 = smootherstep(200, 246, frameFloat);
+  const wave3 = smootherstep(214, 260, frameFloat);
+
+  let activeCount = 1;
+  let activeRegionLabel = 'INDIA · PUNE';
+  if (frameFloat >= 45) {
+    activeCount = 2;
+    activeRegionLabel = 'CANADA';
+  }
+  if (frameFloat >= 85) {
+    activeCount = 3;
+    activeRegionLabel = 'UNITED KINGDOM';
+  }
+  if (frameFloat >= 115) {
+    activeCount = 4;
+    activeRegionLabel = 'RUSSIA';
+  }
+  if (frameFloat >= 155) {
+    activeCount = 5;
+    activeRegionLabel = 'HONG KONG';
+  }
+  if (frameFloat >= 185) {
+    const waveProgress = clamp01((frameFloat - 185) / 75);
+    activeCount = Math.min(28, 5 + Math.round(waveProgress * 23));
+    activeRegionLabel = activeCount >= 28 ? '28 COUNTRIES AFFECTED' : `GLOBAL BLITZ · ${activeCount}/28`;
+  }
+
+  return {
+    india,
+    canada,
+    uk,
+    russia,
+    hongKong,
+    wave1,
+    wave2,
+    wave3,
+    activeCount,
+    activeRegionLabel,
+  };
+}
+
 export function evaluateSc05State(shotId: Sc05ShotId, frameInput: number): Sc05FrameState {
   const shotMeta = SC05_SHOT_MAP[shotId];
   const totalFrames = shotMeta.totalFrames;
@@ -282,7 +347,9 @@ export function evaluateSc05State(shotId: Sc05ShotId, frameInput: number): Sc05F
   const progress = (frameFloat - 1) / (totalFrames - 1);
   const timeSec = progress * shotMeta.durationSec;
 
-  const mapSpread = evaluateMapSpread(frameFloat);
+  const mapSpread = shotId === 'shot_11_blood_map'
+    ? evaluateBloodMapSpread(frameFloat)
+    : evaluateMapSpread(frameFloat);
   const fbiStampProgress = smoothstep(56, 76, frameFloat);
   const arHighlightProgress = smootherstep(44, 112, frameFloat);
   const unHighlight1Progress = smootherstep(30, 74, frameFloat);
@@ -327,6 +394,80 @@ export function evaluateSc05CameraPose(shotId: Sc05ShotId, frameInput: number): 
   const f = Math.max(1, Math.min(meta.totalFrames, frameInput));
   const u = (f - 1) / (meta.totalFrames - 1);
   const drift = smootherstep(0, 1, u);
+
+  if (shotId === 'shot_11_blood_map') {
+    // 12s (288f) Cold Open arterial blood-spread map camera choreography across 1.50m x 0.85m archival map:
+    // f001-f045 India (Pune) -> f045-f085 Canada -> f085-f115 UK -> f115-f155 Russia ->
+    // f155-f185 Hong Kong -> f185-f260 28-country wave -> f260-f288 crane settle
+    const p1 = smootherstep(1, 45, f);
+    const p2 = smootherstep(45, 85, f);
+    const p3 = smootherstep(85, 115, f);
+    const p4 = smootherstep(115, 155, f);
+    const p5 = smootherstep(155, 185, f);
+    const p6 = smootherstep(185, 260, f);
+    const p7 = smootherstep(260, 288, f);
+
+    // f001-f045: tight warm overhead push-drift over Pune & Indian subcontinent
+    let px = lerp(0.32, 0.28, p1);
+    let py = lerp(0.41, 0.49, p1);
+    let pz = lerp(0.26, 0.32, p1);
+    let tx = lerp(0.30, 0.28, p1);
+    let tz = lerp(-0.045, -0.055, p1);
+
+    // f045-f085: sweep west across Canada
+    px = lerp(px, -0.24, p2);
+    py = lerp(py, 0.67, p2);
+    pz = lerp(pz, 0.36, p2);
+    tx = lerp(tx, -0.29, p2);
+    tz = lerp(tz, -0.15, p2);
+
+    // f085-f115: glide over UK & North Atlantic
+    px = lerp(px, -0.03, p3);
+    py = lerp(py, 0.68, p3);
+    pz = lerp(pz, 0.38, p3);
+    tx = lerp(tx, 0.0, p3);
+    tz = lerp(tz, -0.17, p3);
+
+    // f115-f155: widen over Russia & Eurasia
+    px = lerp(px, 0.09, p4);
+    py = lerp(py, 0.88, p4);
+    pz = lerp(pz, 0.48, p4);
+    tx = lerp(tx, 0.10, p4);
+    tz = lerp(tz, -0.15, p4);
+
+    // f155-f185: tuck cleanly toward East Asia for Hong Kong ink ring & mono label
+    px = lerp(px, 0.32, p5);
+    py = lerp(py, 0.72, p5);
+    pz = lerp(pz, 0.42, p5);
+    tx = lerp(tx, 0.34, p5);
+    tz = lerp(tz, -0.06, p5);
+
+    // f185-f260: crane smoothly up to commanding wide view over all 28 crimson-soaked nations & full map border
+    px = lerp(px, 0.0, p6);
+    py = lerp(py, 1.30, p6);
+    pz = lerp(pz, 0.58, p6);
+    tx = lerp(tx, 0.0, p6);
+    tz = lerp(tz, -0.015, p6);
+
+    // f260-f288: subtle dramatic hold & slow crane pull-out
+    px = lerp(px, -0.01, p7);
+    py = lerp(py, 1.35, p7);
+    pz = lerp(pz, 0.61, p7);
+
+    const pos: [number, number, number] = [px, py, pz];
+    const target: [number, number, number] = [tx, 0.002, tz];
+    return {
+      position: pos,
+      target,
+      fov: 38,
+      focusDistance: dist3(pos, target),
+      focusRange: lerp(0.32, 1.35, smootherstep(36, 200, f)),
+      bokehScale: lerp(1.10, 0.45, smootherstep(36, 200, f)),
+      lampPos: [lerp(0.18, -0.08, p6), 1.30, lerp(0.08, -0.14, p6)],
+      lampTarget: [tx * 0.62, 0, tz * 0.62],
+      lampIntensityMul: 0.76,
+    };
+  }
 
   if (shotId === 'shot_01_map_spread') {
     // 12s (288f) blood-spread map camera choreography across 1.50m x 0.85m archival map:
