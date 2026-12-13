@@ -39,8 +39,8 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
   {
     id: 'shot_02_fbi_alert',
     shortLabel: '02 FBI Alert',
-    title: 'FBI Confidential Flash Alert',
-    beat: 'Cold Open · Global ATM Cash-Out Scheme · Unidentified Target',
+    title: 'FBI Confidential Alert',
+    beat: 'Cold Open · Global ATM Cash-Out Scheme · Unknown Card Issuer',
     totalFrames: 192,
     durationSec: 8,
     lensMm: 55,
@@ -58,9 +58,9 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
   },
   {
     id: 'shot_04_cosmos_photo',
-    shortLabel: '04 Cosmos HQ',
-    title: 'Cosmos Bank Head Office',
-    beat: 'Act 1 · Archival Glossy Print · Ganeshkhind, Pune',
+    shortLabel: '04 Cosmos Pune',
+    title: 'Cosmos Bank Building, Pune',
+    beat: 'Act 1 · Archival Glossy Print · Near Omkareshwar, Pune',
     totalFrames: 192,
     durationSec: 8,
     lensMm: 65,
@@ -90,7 +90,7 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
     id: 'shot_07_mules_dossier',
     shortLabel: '07 Mules Dossier',
     title: 'Mules & Bombay HC Order',
-    beat: 'Act 4 · Stacked Dossier Cards -> 18 Jun 2021 Prima Facie Allegations',
+    beat: 'Act 4 · Stacked Dossier Cards -> Bombay HC Bail Order',
     totalFrames: 192,
     durationSec: 8,
     lensMm: 68,
@@ -110,7 +110,7 @@ export const SC05_SHOTS: ReadonlyArray<Sc05ShotMeta> = [
     id: 'shot_09_four_records',
     shortLabel: '09 Four Records',
     title: 'Four Records, One Trail',
-    beat: 'Act 5 · UN Panel / CISA / Pune Police / Indian Courts',
+    beat: 'Act 5 · UN Panel / DHS-Treasury-FBI / Pune Police / Pune Court',
     totalFrames: 192,
     durationSec: 8,
     lensMm: 52,
@@ -474,12 +474,12 @@ export function evaluateSc05CameraPose(shotId: Sc05ShotId, frameInput: number): 
     // Low-angle 85mm macro glide directly centered on "SWIFT Payment was traced in just 15 minutes."
     // World Z ≈ -0.022 corresponds to the highlighted quote; optical DoF blurs paragraphs above & below cleanly!
     const pos: [number, number, number] = [
-      lerp(-0.045, 0.032, drift),
+      lerp(-0.080, -0.003, drift),
       lerp(0.155, 0.148, drift),
       lerp(0.185, 0.172, drift),
     ];
     const target: [number, number, number] = [
-      lerp(-0.008, 0.012, drift),
+      lerp(-0.043, -0.023, drift),
       0.004,
       lerp(-0.018, -0.024, drift),
     ];
@@ -527,16 +527,16 @@ export function evaluateSc05CameraPose(shotId: Sc05ShotId, frameInput: number): 
 
   if (shotId === 'shot_08_un_p51_macro') {
     // Low-angle 85mm macro glide directly centered over both UN S/2019/171 p.51 highlighted quotes
-    // Paragraph 114 ($13.5M) & 115 (bypassed three main layers... INTERPOL) sit around world Z ≈ -0.010..+0.022
+    // Paragraph 113 ($13.5M ... bypassed three main layers of defence ... INTERPOL) sit around world Z ≈ -0.010..+0.022
     const pos: [number, number, number] = [
-      lerp(-0.048, 0.036, drift),
+      lerp(-0.088, -0.004, drift),
       lerp(0.168, 0.160, drift),
-      lerp(0.215, 0.198, drift),
+      lerp(0.211, 0.194, drift),
     ];
     const target: [number, number, number] = [
-      lerp(-0.006, 0.010, drift),
+      lerp(-0.046, -0.030, drift),
       0.004,
-      lerp(-0.008, 0.004, drift),
+      lerp(-0.012, 0.000, drift),
     ];
     return {
       position: pos,

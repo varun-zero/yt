@@ -15,6 +15,12 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { applyPhotorealPass } from '../shared/photorealPass';
+import { buildOrbitalEarth, type OrbitalEarth } from './orbitalEarth';
+import { buildCosmosBuilding, type CosmosBuilding } from './cosmosBuilding';
+import { buildSplitFlapBoard, type SplitFlapBoard } from './splitFlap';
+import { buildDotMatrixPrinter, type DotMatrixPrinter } from './dotMatrix';
+import { buildExtraStages, type Sc05Stage } from './stages';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
 import {
   SC05_FPS,
@@ -82,7 +88,7 @@ function createDarkDeskStudioPmrem(renderer: THREE.WebGLRenderer): THREE.Texture
   // Single warm overhead architect lamp reflector card + subtle cool nocturnal edge card
   const warmCard = new THREE.Mesh(
     new THREE.PlaneGeometry(1.1, 1.1),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.05, 1.05) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.7, 2.45, 2.15) }), // ~4300K, matches sc01 overhead
   );
   warmCard.position.set(-0.6, 2.6, -0.4);
   warmCard.lookAt(0, 0, 0);
@@ -166,6 +172,19 @@ export class ForensicDeskEngine {
   private n8aoPass: N8AOPostPass | null = null;
   private bloomEffect: BloomEffect | null = null;
   private dofEffect: DepthOfFieldEffect | null = null;
+  // Shot 01 is staged in orbit (night-side Earth) instead of on the desk map
+  private earth!: OrbitalEarth;
+  // Shot 04 is staged on the street outside the Cosmos building at night
+  private building!: CosmosBuilding;
+  private flapBoard!: SplitFlapBoard;
+  private printer!: DotMatrixPrinter;
+  // Shots 05/06/07/10 off-desk sets, keyed by shot id
+  private stages: Partial<Record<string, Sc05Stage>> = {};
+  private readonly streetFog = new THREE.FogExp2('#0b0e13', 0.011);
+  private readonly nightSky = new THREE.Color('#0b0e14');
+  private savedEnvIntensity: number | null = null;
+  private readonly spaceColor = new THREE.Color('#010204');
+  private readonly roomColor = new THREE.Color('#090b0e');
   private vignetteEffect: VignetteEffect | null = null;
 
   private textures: Sc05Textures;
@@ -246,7 +265,9 @@ export class ForensicDeskEngine {
     // 2-Light Cinema Tabletop Rig
     // -------------------------------------------------------------------------
     // 1. Warm 2900K practical overhead architect desk lamp (soft penumbra 0.65, 2048x2048 shadows)
-    this.deskLampSpot = new THREE.SpotLight('#ffb86c', 15.5, 4.2, 0.78, 0.65, 2.0);
+    // Photoreal pass: 4300K warm-neutral key (was 2900K amber, which tinted every paper sepia and
+    // broke continuity with sc01-sc04). Wider, softer penumbra like a diffused task light.
+    this.deskLampSpot = new THREE.SpotLight('#ffdcb4', 13.0, 4.2, 0.82, 0.85, 2.0);
     this.deskLampSpot.position.set(-0.22, 1.24, -0.14);
     this.deskLampSpot.target.position.set(0, 0, 0);
     this.deskLampSpot.castShadow = true;
@@ -256,19 +277,34 @@ export class ForensicDeskEngine {
     this.deskLampSpot.shadow.camera.far = 3.6;
     this.deskLampSpot.shadow.bias = -0.00018;
     this.deskLampSpot.shadow.normalBias = 0.003;
-    this.deskLampSpot.shadow.radius = 2.8;
+    this.deskLampSpot.shadow.radius = 4.0;
+    this.deskLampSpot.shadow.blurSamples = 12;
     this.scene.add(this.deskLampSpot);
     this.scene.add(this.deskLampSpot.target);
 
     // 2. Dim cool 6000K nocturnal grazing rim light for slate & brass edge separation
-    this.coolRimLight = new THREE.DirectionalLight('#9bb8d8', 0.34);
+    this.coolRimLight = new THREE.DirectionalLight('#a9c2e0', 0.6);
     this.coolRimLight.position.set(1.5, 0.95, -1.7);
     this.coolRimLight.castShadow = false;
     this.scene.add(this.coolRimLight);
 
+    // Cool 6000K room bounce (night window / monitor spill) so shadow sides of paper read blue-grey,
+    // not brown: the warm/cool separation every other scene in the episode uses.
+    const roomBounce = new THREE.HemisphereLight('#7f93ae', '#16140f', 0.12);
+    this.scene.add(roomBounce);
+
     // Build textures & 10-shot forensic desk scene
     this.textures = createSc05Textures(maxAniso);
     this.rig = buildForensicDeskScene(this.textures, maxAniso);
+    // Neutralise the cream/sepia paper stock: real 2018 office bond and court paper is near-neutral
+    // white; a faint cool multiply cancels the yellow baked into the canvas textures.
+    this.rig.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!m || !m.map || !(m.map as THREE.CanvasTexture).isCanvasTexture || m.userData.paperTint) return;
+      if (m.map === this.textures.kraftEnvelopeTex) return; // kraft stays kraft-brown
+      m.userData.paperTint = true;
+      m.color.multiply(new THREE.Color('#eaedf1'));
+    });
     this.rig.setActiveShot(this.activeShotId);
     this.scene.add(this.rig.root);
 
@@ -278,6 +314,27 @@ export class ForensicDeskEngine {
       albedoBreakup: 0.04,
       frequency: 2.2,
     });
+
+    this.earth = buildOrbitalEarth(maxAniso);
+    this.earth.group.visible = false;
+    this.scene.add(this.earth.group);
+
+    RectAreaLightUniformsLib.init();
+    this.building = buildCosmosBuilding();
+    this.scene.add(this.building.group);
+    this.flapBoard = buildSplitFlapBoard();
+    this.scene.add(this.flapBoard.group);
+    this.printer = buildDotMatrixPrinter(this.textures.fbiAlertTex, this.textures.paperFiberBumpTex);
+    this.scene.add(this.printer.group);
+    // textured ABS: same roughness/albedo breakup as the rest of the episode's hardware
+    this.stages = buildExtraStages(this.renderer, this.textures, maxAniso);
+    for (const st of Object.values(this.stages)) {
+      if (!st) continue;
+      this.scene.add(st.group);
+      if (st.scale === 'table') applyPhotorealPass(st.group, { maxBevel: 0.002, roughnessBreakup: 0.26, albedoBreakup: 0.05, frequency: 6 });
+      else applyPhotorealPass(st.group, { maxBevel: 0.006, roughnessBreakup: 0.24, albedoBreakup: 0.07, frequency: 1 });
+    }
+    applyPhotorealPass(this.printer.group, { maxBevel: 0.002, roughnessBreakup: 0.3, albedoBreakup: 0.06, frequency: 6 });
 
     if (!this.isNoPost) {
       this.initPostProcessing(width, height);
@@ -332,9 +389,9 @@ export class ForensicDeskEngine {
       this.n8aoPass.configuration.denoiseSamples = this.isSoftwareGl ? 4 : 8;
       this.n8aoPass.configuration.denoiseRadius = 10;
       this.n8aoPass.configuration.denoiseIterations = this.isSoftwareGl ? 1 : 2;
-      this.n8aoPass.configuration.aoRadius = 0.08;
-      this.n8aoPass.configuration.distanceFalloff = 1.0;
-      this.n8aoPass.configuration.intensity = 1.55;
+      this.n8aoPass.configuration.aoRadius = 0.05;
+      this.n8aoPass.configuration.distanceFalloff = 0.5;
+      this.n8aoPass.configuration.intensity = 2.2;
       this.n8aoPass.configuration.gammaCorrection = false;
       this.composer.addPass(this.n8aoPass);
 
@@ -402,7 +459,7 @@ export class ForensicDeskEngine {
       this.loadedSlateRough = roughMap;
       this.rig.applySlatePbr(normalMap, roughMap);
 
-      const hdriEnv = await fetchHdriPmrem('/assets/hdri/concrete_tunnel_2k.hdr', this.renderer, signal);
+      const hdriEnv = await fetchHdriPmrem('/assets/pbr/studio_night.hdr' /* neutral studio fill; concrete_tunnel is sodium-orange */, this.renderer, signal);
       if (this.isDisposed) {
         hdriEnv?.dispose();
         return false;
@@ -474,6 +531,11 @@ export class ForensicDeskEngine {
       this.composer?.dispose();
       this.composer = null;
       this.n8aoPass = null;
+    this.earth?.dispose();
+    this.building?.dispose();
+    this.flapBoard?.dispose();
+    this.printer?.dispose();
+    for (const st of Object.values(this.stages)) st?.dispose();
       this.bloomEffect = null;
       this.dofEffect = null;
       this.vignetteEffect = null;
@@ -535,7 +597,66 @@ export class ForensicDeskEngine {
     const state = evaluateSc05State(this.activeShotId, frameFloat);
     this.rig.update(state);
 
-    const pose = evaluateSc05CameraPose(this.activeShotId, frameFloat);
+    const isDive = this.activeShotId === 'shot_03_title_card';
+    const isQuote = this.activeShotId === 'shot_08_un_p51_macro';
+    const inOrbit = this.activeShotId === 'shot_01_map_spread' || isDive || isQuote;
+    this.rig.root.visible = !inOrbit;
+    this.earth.group.visible = inOrbit;
+    const onStreet = this.activeShotId === 'shot_04_cosmos_photo';
+    this.building.group.visible = onStreet;
+    const onBoard = this.activeShotId === 'shot_09_four_records';
+    this.flapBoard.group.visible = onBoard;
+    const onPrinter = this.activeShotId === 'shot_02_fbi_alert';
+    this.printer.group.visible = onPrinter;
+    const stage = this.stages[this.activeShotId];
+    for (const [id, st] of Object.entries(this.stages)) if (st) st.group.visible = id === this.activeShotId;
+    if (onStreet || onBoard || onPrinter || stage) this.rig.root.visible = false;
+    if (onPrinter) this.printer.update(frameFloat);
+    if (onBoard) this.flapBoard.update(frameFloat);
+    this.scene.background = inOrbit ? this.spaceColor : onStreet ? this.nightSky : this.roomColor;
+    this.scene.fog = onStreet ? this.streetFog : null;
+    if (stage) {
+      stage.update(frameFloat, this.camera);
+      if (stage.fog !== undefined) this.scene.fog = stage.fog;
+      if (stage.background) this.scene.background = stage.background;
+    }
+    // metre-scale sets need a deeper frustum, a wider AO kernel and no tabletop studio HDRI fill
+    const stageScale = stage?.scale ?? 'table';
+    const wide = onStreet || stageScale === 'room';
+    if (onStreet || wide) {
+      if (this.scene.environmentIntensity !== 0.015) {
+        this.savedEnvIntensity = this.scene.environmentIntensity;
+        this.scene.environmentIntensity = 0.015;
+      }
+    } else if (this.savedEnvIntensity !== null) {
+      this.scene.environmentIntensity = this.savedEnvIntensity;
+      this.savedEnvIntensity = null;
+    }
+    const wantFar = wide ? 400 : 14;
+    if (this.camera.far !== wantFar) {
+      this.camera.near = wide ? 0.05 : 0.04;
+      this.camera.far = wantFar;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.n8aoPass) this.n8aoPass.configuration.aoRadius = onStreet ? 0.9 : wide ? 0.35 : 0.05;
+    if (onStreet) this.building.update(frameFloat);
+    if (inOrbit && !isDive && !isQuote) this.earth.update(frameFloat);
+
+    const pose = stage
+      ? stage.pose(frameFloat)
+      : onPrinter
+      ? this.printer.pose(frameFloat)
+      : onBoard
+      ? this.flapBoard.pose(frameFloat)
+      : isQuote
+      ? this.earth.poseQuote(frameFloat)
+      : isDive
+      ? this.earth.poseDive(frameFloat)
+      : onStreet
+        ? this.building.pose(frameFloat)
+        : inOrbit
+        ? this.earth.pose(frameFloat)
+        : evaluateSc05CameraPose(this.activeShotId, frameFloat);
 
     // Update practical warm 2900K overhead architect desk lamp position, target & intensity
     this.deskLampSpot.position.set(...pose.lampPos);
@@ -582,6 +703,10 @@ export class ForensicDeskEngine {
       targetFocusRange = 1.6;
       targetBokehScale = 0.35;
     }
+
+    if (isDive) this.earth.updateDive(frameFloat, this.camera);
+    if (isQuote) this.earth.updateQuote(frameFloat, this.camera);
+    if (stage?.afterCamera) stage.afterCamera(frameFloat, this.camera);
 
     if (this.dofEffect) {
       this.currentFocusDist = snapCamera

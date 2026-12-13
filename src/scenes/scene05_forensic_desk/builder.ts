@@ -240,7 +240,7 @@ export function buildForensicDeskScene(textures: Sc05Textures, maxAniso: number)
 
   const tapeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#cfc4a6',
+      color: '#d4d3ce', // neutral archival tape (was cream)
       roughness: 0.72,
       metalness: 0.0,
       transparent: true,

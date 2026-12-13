@@ -22,13 +22,14 @@ const args = Object.fromEntries(
 );
 const scene = args.scene;
 const camera = args.camera || null;
+const shot = args.shot || null; // sc05: shot id passed to __DOC_ENGINE__.setShot
 const total = Number(args.frames || 288);
 const fps = Number(args.fps || 24);
 const W = Number(args.width || 1920);
 const H = Number(args.height || 1080);
 const baseUrl = args.url || 'http://127.0.0.1:3000';
-const out = path.resolve(args.out || `renders/ep01_${scene}_${camera || 'main'}.mp4`);
-const framesDir = path.resolve(args['frames-dir'] || `renders/_frames_${scene}_${camera || 'main'}`);
+const out = path.resolve(args.out || `renders/ep01_${scene}_${shot || camera || 'main'}.mp4`);
+const framesDir = path.resolve(args['frames-dir'] || `renders/_frames_${scene}_${shot || camera || 'main'}`);
 if (!scene) throw new Error('--scene required');
 fs.mkdirSync(framesDir, { recursive: true });
 fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -51,12 +52,13 @@ for (let attempt = 1; missing().length && attempt <= 12; attempt++) {
     page.on('console', (m) => { if (/context lost/i.test(m.text())) lost = true; });
     await page.goto(`${baseUrl}/?scene=${scene}&clean=1&hud=0`, { waitUntil: 'networkidle', timeout: 180000 });
     await page.waitForFunction(() => !!window.__DOC_ENGINE__, null, { timeout: 120000 });
-    await page.evaluate(async (cam) => {
+    await page.evaluate(async ({ cam, shot }) => {
       const e = window.__DOC_ENGINE__;
       await e.isReady?.();
       e.setHudVisible?.(false);
+      if (shot) e.setShot?.(shot, 1);
       if (cam) e.setCamera?.(cam);
-    }, camera);
+    }, { cam: camera, shot });
     // Warm-up: compile every program and let streamed textures settle before frame 1.
     await page.evaluate((n) => window.__DOC_ENGINE__.setFrame(n), todo[0]);
     await page.waitForTimeout(2500);

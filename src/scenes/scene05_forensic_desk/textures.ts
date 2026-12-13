@@ -169,6 +169,111 @@ function drawWrappedParagraph(
   return curY;
 }
 
+/**
+ * Draws a single line, shrinking the current font's pixel size (never growing it) until the text fits maxWidth.
+ * Respects the current textAlign. Restores the original font afterwards.
+ */
+function fillTextFit(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number): void {
+  const original = ctx.font;
+  const m = /(\d+(?:\.\d+)?)px/.exec(original);
+  if (m) {
+    let size = parseFloat(m[1]);
+    const minSize = size * 0.6;
+    while (ctx.measureText(text).width > maxWidth && size > minSize) {
+      size -= 0.5;
+      ctx.font = original.replace(m[0], `${size}px`);
+    }
+  }
+  ctx.fillText(text, x, y);
+  ctx.font = original;
+}
+
+interface RichSegment {
+  text: string;
+  /** Emphasised segments are kept on one line and their position is reported back for highlighter sweeps. */
+  emphasis?: boolean;
+}
+
+interface RichPlacement {
+  x: number;
+  y: number;
+  w: number;
+}
+
+/**
+ * Word-wraps a paragraph made of plain and emphasised segments. Each emphasised segment is never split
+ * across lines, so a single highlighter sweep can cover it. Returns the next baseline Y and the placement
+ * (x, baseline y, width) of every emphasised segment in order.
+ */
+function drawRichParagraph(
+  ctx: CanvasRenderingContext2D,
+  segments: ReadonlyArray<RichSegment>,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+  regularFont: string,
+  regularFill: string,
+  emphasisFont: string,
+  emphasisFill: string,
+): { endY: number; placements: RichPlacement[] } {
+  type Token = { text: string; emphasis: boolean; segIndex: number };
+  const tokens: Token[] = [];
+  segments.forEach((seg, segIndex) => {
+    if (seg.emphasis) {
+      tokens.push({ text: seg.text, emphasis: true, segIndex });
+    } else {
+      for (const w of seg.text.split(' ')) {
+        if (w) tokens.push({ text: w, emphasis: false, segIndex });
+      }
+    }
+  });
+
+  const placements: RichPlacement[] = [];
+  const measure = (t: Token) => {
+    ctx.font = t.emphasis ? emphasisFont : regularFont;
+    return ctx.measureText(t.text).width;
+  };
+  ctx.font = regularFont;
+  const spaceW = ctx.measureText(' ').width;
+
+  // Tokens attach to the previous one without a space when the segment boundary has no whitespace
+  const joinsPrev = (i: number) => {
+    if (i === 0) return false;
+    const prev = tokens[i - 1];
+    const cur = tokens[i];
+    if (prev.segIndex === cur.segIndex) return true;
+    const prevSeg = segments[prev.segIndex].text;
+    const curSeg = segments[cur.segIndex].text;
+    return !/\s$/.test(prevSeg) && !/^\s/.test(curSeg);
+  };
+
+  let curX = x;
+  let curY = y;
+  let lineHasContent = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const w = measure(t);
+    const sameSeg = i > 0 && tokens[i - 1].segIndex === t.segIndex;
+    const gap = lineHasContent && (sameSeg || !joinsPrev(i)) ? spaceW : 0;
+    if (lineHasContent && curX + gap + w > x + maxWidth) {
+      curX = x;
+      curY += lineHeight;
+      lineHasContent = false;
+    }
+    const drawX = curX + (lineHasContent ? gap : 0);
+    ctx.font = t.emphasis ? emphasisFont : regularFont;
+    ctx.fillStyle = t.emphasis ? emphasisFill : regularFill;
+    ctx.fillText(t.text, drawX, curY);
+    if (t.emphasis) placements.push({ x: drawX, y: curY, w });
+    curX = drawX + w;
+    lineHasContent = true;
+  }
+  ctx.font = regularFont;
+  ctx.fillStyle = regularFill;
+  return { endY: curY + lineHeight, placements };
+}
+
 export function createSc05Textures(maxAniso: number): Sc05Textures {
   const disposables: THREE.Texture[] = [];
 
@@ -234,7 +339,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   // Quiet docket ink stamp on kraft folder
   kCtx.fillStyle = 'rgba(34, 26, 18, 0.65)';
   kCtx.font = '600 22px "IBM Plex Mono", monospace';
-  kCtx.fillText('EVIDENCE FILE · PUNE / AUG 2018', 74, 320);
+  kCtx.fillText('EVIDENCE FILE · COSMOS BANK · PUNE / AUG 2018', 74, 320);
   kCtx.fillStyle = 'rgba(34, 26, 18, 0.42)';
   kCtx.fillRect(74, 336, 460, 2);
   kCtx.font = '500 18px "IBM Plex Mono", monospace';
@@ -362,9 +467,9 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   fbBase.fillRect(156, 118, fbiW - 312, 4);
   fbBase.font = '700 24px "IBM Plex Mono", monospace';
   fbBase.fillStyle = '#252320';
-  fbBase.fillText('FBI CYBER DIVISION  //  PRIVATE INDUSTRY NOTIFICATION', 156, 166);
+  fillTextFit(fbBase, 'FBI  //  CONFIDENTIAL ALERT · SHARED PRIVATELY WITH BANKS', 156, 166, fbiW - 312 - 300);
   fbBase.textAlign = 'right';
-  fbBase.fillText('10 AUG 2018 · TLP:AMBER', fbiW - 156, 166);
+  fbBase.fillText('FRI 10 AUG 2018', fbiW - 156, 166);
   fbBase.textAlign = 'left';
   fbBase.fillRect(156, 188, fbiW - 312, 2);
 
@@ -375,18 +480,18 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
 
   fbBase.font = '600 28px "IBM Plex Mono", monospace';
   fbBase.fillStyle = '#5a221d';
-  fbBase.fillText('CONFIDENTIAL ALERT — IMMINENT PAYMENT SWITCH COMPROMISE', 156, 352);
+  fillTextFit(fbBase, '“UNLIMITED OPERATION” · LIKELY UNKNOWN CARD ISSUER BREACH', 156, 352, fbiW - 312);
 
   fbBase.fillStyle = 'rgba(28, 26, 22, 0.35)';
   fbBase.fillRect(156, 384, fbiW - 312, 2);
 
-  // Realistic teletype body copy
+  // Body copy: FBI alert wording as publicly quoted (KrebsOnSecurity, 12 Aug 2018)
   fbBase.font = '500 30px "IBM Plex Mono", monospace';
   fbBase.fillStyle = '#22201d';
   let fbiY = 456;
   fbiY = drawWrappedParagraph(
     fbBase,
-    '1. SUMMARY: The FBI has obtained unspecified reporting indicating cyber criminals are planning to conduct a global Automated Teller Machine (ATM) cash-out scheme in the coming days, likely associated with an unknown card issuer breach.',
+    'The FBI has obtained unspecified reporting indicating cyber criminals are planning to conduct a global Automated Teller Machine (ATM) cash-out scheme in the coming days, likely associated with an unknown card issuer breach and commonly referred to as an “unlimited operation”.',
     156,
     fbiY,
     fbiW - 312,
@@ -395,7 +500,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   fbiY += 32;
   fbiY = drawWrappedParagraph(
     fbBase,
-    '2. TACTICS: Historic compromises have involved small-to-medium financial institutions whose payment processors or ATM switch servers are penetrated with malware. Attackers remove fraud controls and account balance limits to enable unlimited withdrawals.',
+    'Historic compromises have included small-to-medium size financial institutions, likely due to less robust implementation of cyber security controls, budgets, or third-party vendor vulnerabilities. The FBI expects the ubiquity of this activity to continue or possibly increase in the near future.',
     156,
     fbiY,
     fbiW - 312,
@@ -404,24 +509,24 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   fbiY += 32;
   fbiY = drawWrappedParagraph(
     fbBase,
-    '3. EXECUTION: Co-conspirators globally withdraw millions of dollars from ATMs within hours using cloned magnetic-stripe cards synchronized to the hijacked switch.',
+    'The cyber criminals typically create fraudulent copies of legitimate cards by sending stolen card data to co-conspirators who imprint the data on reusable magnetic strip cards, such as gift cards purchased at retail stores. At a pre-determined time, the co-conspirators withdraw account funds from ATMs using these cards.',
     156,
     fbiY,
     fbiW - 312,
     48,
   );
 
-  // Telemetry footer metadata block
+  // Footer metadata block
   fbBase.fillStyle = 'rgba(28, 26, 22, 0.35)';
   fbBase.fillRect(156, 1520, fbiW - 312, 2);
   fbBase.font = '600 26px "IBM Plex Mono", monospace';
   fbBase.fillStyle = '#2b2824';
-  fbBase.fillText('TARGET INSTITUTION:   [ NOT IDENTIFIED IN REPORTING ]', 156, 1582);
-  fbBase.fillText('ESTIMATED WINDOW:     WITHIN 48 – 72 HOURS OF NOTICE', 156, 1632);
-  fbBase.fillText('RECOMMENDED ACTION:   AUDIT SWITCH ISOLATION & VELOCITY RULES', 156, 1682);
+  fillTextFit(fbBase, 'TARGET INSTITUTION:   NOT NAMED (“UNKNOWN CARD ISSUER BREACH”)', 156, 1582, fbiW - 312);
+  fillTextFit(fbBase, 'EXPECTED WINDOW:      “IN THE COMING DAYS”', 156, 1632, fbiW - 312);
+  fillTextFit(fbBase, 'RECOMMENDED ACTION:   DUAL AUTHENTICATION FOR BALANCE / WITHDRAWAL INCREASES', 156, 1682, fbiW - 312);
   fbBase.font = '500 22px "IBM Plex Mono", monospace';
   fbBase.fillStyle = 'rgba(40, 36, 32, 0.65)';
-  fbBase.fillText('ORIGINATING DESK: WASHINGTON FIELD OFFICE · DISTRIBUTION RESTRICTED', 156, 1860);
+  fillTextFit(fbBase, 'TEXT AS QUOTED BY KREBSONSECURITY.COM · 12 AUG 2018', 156, 1860, fbiW - 312);
 
   // Live canvas for animated vermilion rubber stamp
   const fbiLiveCanvas = document.createElement('canvas');
@@ -462,7 +567,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
       fbiLiveCtx.textAlign = 'center';
       fbiLiveCtx.textBaseline = 'middle';
       fbiLiveCtx.fillStyle = '#b42016';
-      fbiLiveCtx.fillText('UNIDENTIFIED TARGET', 0, 4);
+      fillTextFit(fbiLiveCtx, 'UNKNOWN CARD ISSUER', 0, 4, 800);
 
       // Subtle dry-ink speckles punched out of rubber stamp so it looks authentic
       fbiLiveCtx.globalCompositeOperation = 'source-over';
@@ -524,14 +629,15 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
     pCtx.lineWidth = 3;
     pCtx.strokeRect(bx, by, bw, bh);
 
-    // Archival matte bottom border caption + required CC BY-SA 3.0 attribution
+    // Archival matte bottom border caption + required CC BY-SA 3.0 attribution (author named per licence)
+    // Commons "File:Cosmos Bank.JPG" is described "near omkareshwar" (Pune, 2012); it is not the Ganeshkhind head office.
     pCtx.fillStyle = '#26231e';
     pCtx.font = '600 28px "Newsreader", Georgia, serif';
-    pCtx.fillText('Cosmos Co-operative Bank Ltd. — Head Office, Ganeshkhind, Pune', bx, 1184);
+    fillTextFit(pCtx, 'The Cosmos Co-op. Bank Ltd. — building near Omkareshwar, Pune (2012)', bx, 1178, bw);
     pCtx.font = '500 22px "IBM Plex Mono", monospace';
     pCtx.fillStyle = '#524c42';
     pCtx.textAlign = 'right';
-    pCtx.fillText('Photo: Wikimedia Commons · CC BY-SA 3.0', bx + bw, 1184);
+    fillTextFit(pCtx, 'Photo: Rushikesh.nijampurkar / Wikimedia Commons · CC BY-SA 3.0', bx + bw, 1228, bw);
     pCtx.textAlign = 'left';
   };
 
@@ -569,7 +675,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
 
   lgCtx.fillStyle = '#b49a6c';
   lgCtx.font = '600 24px "IBM Plex Mono", monospace';
-  lgCtx.fillText('FORENSIC RECONCILIATION · ATM SWITCH DRAIN', 132, 174);
+  lgCtx.fillText('FORENSIC RECONCILIATION · ATM SWITCH ATTACK', 132, 174);
 
   lgCtx.fillStyle = '#e0d8c7';
   lgCtx.font = '700 80px "Barlow Condensed", sans-serif';
@@ -577,7 +683,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
 
   lgCtx.fillStyle = '#9a9f9e';
   lgCtx.font = '500 26px "IBM Plex Mono", monospace';
-  lgCtx.fillText('11 AUG 2018  ·  15:00 – 22:13 IST  ·  14,849 WITHDRAWALS', 132, 336);
+  fillTextFit(lgCtx, '11 AUG 2018  ·  12,000+ VISA  ·  2,800 RUPAY ATM TRANSACTIONS', 132, 336, 1336);
 
   lgCtx.fillStyle = 'rgba(218, 210, 194, 0.22)';
   lgCtx.fillRect(132, 384, 1336, 2);
@@ -595,10 +701,10 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   lgCtx.fillRect(132, 474, 1336, 1.5);
   lgCtx.fillStyle = '#ded6c5';
   lgCtx.font = '600 44px "Newsreader", Georgia, serif';
-  lgCtx.fillText('Visa International Network', 132, 578);
+  lgCtx.fillText('VISA Debit Cards', 132, 578);
   lgCtx.fillStyle = '#9299a3';
   lgCtx.font = '500 24px "IBM Plex Mono", monospace';
-  lgCtx.fillText('12,000+ Overseas ATM Transactions · 28 Countries', 132, 628);
+  fillTextFit(lgCtx, 'More than 12,000 ATM Transactions · Overseas', 132, 628, 900);
   lgCtx.textAlign = 'right';
   lgCtx.fillStyle = '#e3dac8';
   lgCtx.font = '700 68px "Barlow Condensed", sans-serif';
@@ -610,10 +716,10 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   lgCtx.fillRect(132, 704, 1336, 1.5);
   lgCtx.fillStyle = '#ded6c5';
   lgCtx.font = '600 44px "Newsreader", Georgia, serif';
-  lgCtx.fillText('RuPay Domestic Network', 132, 808);
+  lgCtx.fillText('RuPay Cards', 132, 808);
   lgCtx.fillStyle = '#9299a3';
   lgCtx.font = '500 24px "IBM Plex Mono", monospace';
-  lgCtx.fillText('2,849 Domestic ATM Withdrawals · Indian Cities', 132, 858);
+  fillTextFit(lgCtx, '2,800 Transactions · Domestic ATMs', 132, 858, 900);
   lgCtx.textAlign = 'right';
   lgCtx.fillStyle = '#d4cab6';
   lgCtx.font = '700 68px "Barlow Condensed", sans-serif';
@@ -630,7 +736,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   lgCtx.fillText('COMBINED ATM CASH-OUT TOTAL', 132, 1044);
   lgCtx.fillStyle = '#959ca6';
   lgCtx.font = '500 24px "IBM Plex Mono", monospace';
-  lgCtx.fillText('PROXY SWITCH AUTHORIZED · CBS SEVERED', 132, 1094);
+  fillTextFit(lgCtx, 'TRANSACTIONS DID NOT REACH BANK’S SWITCHING SYSTEM', 132, 1094, 860);
   lgCtx.textAlign = 'right';
   lgCtx.fillStyle = '#e8dfd0';
   lgCtx.font = '700 106px "Barlow Condensed", sans-serif';
@@ -661,7 +767,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   lgCtx.fillStyle = '#a8a296';
   drawWrappedParagraph(
     lgCtx,
-    'Note: Above figures exclude the subsequent ₹13.92 Crore fraudulent SWIFT MT103 wire transfers initiated on Monday, August 13, 2018 toward ALM Trading Limited at Hang Seng Bank, Hong Kong (combined total exposure ≈ ₹94.42 Crore).',
+    'Note: Above figures exclude ₹13.92 crore transferred fraudulently through the SWIFT Payment Gateway on 13 August 2018 to M/s. ALM Trading Limited, Hang Seng Bank, Hong Kong. ATM + SWIFT = ₹98.66 crore, the net loss stated in the Chairman’s Address.',
     132,
     1480,
     1336,
@@ -670,7 +776,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
 
   lgCtx.font = '500 20px "IBM Plex Mono", monospace';
   lgCtx.fillStyle = 'rgba(155, 160, 168, 0.65)';
-  lgCtx.fillText('SOURCE: COSMOS BANK FIR & FORENSIC AUDIT SUMMARY · PUNE', 132, 1874);
+  fillTextFit(lgCtx, 'SOURCE: COSMOS BANK 113TH ANNUAL REPORT 2018–19 · PP. 3, 26–27', 132, 1874, 1336);
 
   const atmLedgerTex = makeCanvasTexture(ledgerCanvas, maxAniso);
   disposables.push(atmLedgerTex);
@@ -684,21 +790,11 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   cdCtx.strokeStyle = 'rgba(205, 178, 120, 0.25)';
   cdCtx.lineWidth = 4;
   cdCtx.strokeRect(24, 24, 976, 600);
-  cdCtx.fillStyle = '#c4a66a';
-  cdCtx.font = '600 26px "IBM Plex Mono", monospace';
-  cdCtx.fillText('CLONED MAGSTRIPE / EMV', 74, 98);
-  cdCtx.textAlign = 'right';
-  cdCtx.fillStyle = '#9b2920';
-  cdCtx.fillText('PROXY AUTH', 950, 98);
-  cdCtx.textAlign = 'left';
   // Embossed silver PAN digits
   cdCtx.fillStyle = 'rgba(218, 214, 204, 0.84)';
   cdCtx.font = '600 44px "IBM Plex Mono", monospace';
-  cdCtx.fillText('4591   42XX   XXXX   8842', 74, 412);
-  cdCtx.font = '500 24px "IBM Plex Mono", monospace';
-  cdCtx.fillStyle = 'rgba(176, 172, 164, 0.65)';
-  cdCtx.fillText('VALID THRU  08/21', 74, 496);
-  cdCtx.fillText('LIMIT: UNRESTRICTED (SWITCH BYPASS)', 74, 548);
+  // Blank reusable magstripe stock: no issuer branding, only a masked account number
+  cdCtx.fillText('XXXX   XXXX   XXXX   XXXX', 74, 412);
   const debitCardTex = makeCanvasTexture(cardCanvas, maxAniso);
   disposables.push(debitCardTex);
 
@@ -713,12 +809,12 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   const arBase = arBaseCanvas.getContext('2d')!;
   paintArchivalPaperBase(arBase, arW, arH, '#c6bca8', 0.22, 55);
 
-  // Authentic Annual Report running header
+  // Running header as printed on every page of the real 113th Annual Report 2018-2019
   arBase.fillStyle = '#38342e';
   arBase.font = '600 26px "IBM Plex Mono", monospace';
   arBase.fillText('THE COSMOS CO-OPERATIVE BANK LTD.', 176, 170);
   arBase.textAlign = 'right';
-  arBase.fillText('113TH ANNUAL REPORT  2018–19', arW - 176, 170);
+  arBase.fillText('113TH ANNUAL REPORT  2018–2019', arW - 176, 170);
   arBase.textAlign = 'left';
   arBase.fillStyle = 'rgba(42, 38, 32, 0.42)';
   arBase.fillRect(176, 196, arW - 352, 2.5);
@@ -730,60 +826,57 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   arBase.fillStyle = '#6c241d';
   arBase.fillRect(176, 368, 220, 4);
 
-  arBase.font = '400 41px "Newsreader", Georgia, serif';
+  // Body text: verbatim from the Chairman's Address (Milind Kale), Cosmos Bank Annual Report 2018-19, p. 3
+  const arRegularFont = '400 41px "Newsreader", Georgia, serif';
+  const arEmphasisFont = '600 41px "Newsreader", Georgia, serif';
+  arBase.font = arRegularFont;
   arBase.fillStyle = '#24211d';
   const arColW = arW - 352;
   const arLH = 66;
   let arY = 472;
 
+  arBase.fillText('Dear Shareholders,', 176, arY);
+  arY += arLH + 12;
   arY = drawWrappedParagraph(
     arBase,
-    'Dear Members, during the financial year 2018–19, the Bank faced an unprecedented and sophisticated malware-driven cyber-attack on its ATM Switch infrastructure on August 11, 2018, followed by three fraudulent SWIFT payment instructions on August 13, 2018.',
+    'Banking Sector is undergoing digitalization on a large scale. Due to this transition, like all the sectors, the threat of cyber security breach has increased considerably. Your Bank too suffered the cyber-attack hit.',
     176,
     arY,
     arColW,
     arLH,
   );
   arY += 46;
-  arY = drawWrappedParagraph(
-    arBase,
-    'Immediately upon detection of anomalous settlement volumes, the Bank isolated its ATM switch, suspended external payment rails, and initiated coordinated action with the Reserve Bank of India, CERT-In, Pune Cyber Police, and international correspondent institutions.',
-    176,
-    arY,
-    arColW,
-    arLH,
-  );
-  arY += 54;
 
-  // Target focal paragraph positioned dead-center vertically (y ≈ 1260..1460 -> world Z ≈ 0.000)
-  const arFocalLine1 = 'Through swift coordination with correspondent banks and financial intelligence';
-  const arFocalLine2 = 'authorities, the unauthorised ';
+  // Focal paragraph: the highlighted sentence is printed exactly as in the report
   const arHighlightPhrase = 'SWIFT Payment was traced in just 15 minutes.';
-  const arFocalLine3 = 'Recovery proceedings and legal freeze requests were dispatched immediately to';
-  const arFocalLine4 = 'Hang Seng Bank in Hong Kong to ring-fence the beneficiary account.';
-
-  arBase.fillText(arFocalLine1, 176, arY);
-  arY += arLH;
-
-  const arTargetLineY = arY;
-  arBase.fillText(arFocalLine2, 176, arTargetLineY);
-  const arPhraseX = 176 + arBase.measureText(arFocalLine2).width;
-  arBase.font = '600 41px "Newsreader", Georgia, serif';
-  arBase.fillStyle = '#141210';
-  arBase.fillText(arHighlightPhrase, arPhraseX, arTargetLineY);
-  const arPhraseW = arBase.measureText(arHighlightPhrase).width;
-
-  arBase.font = '400 41px "Newsreader", Georgia, serif';
-  arBase.fillStyle = '#24211d';
-  arY += arLH;
-  arBase.fillText(arFocalLine3, 176, arY);
-  arY += arLH;
-  arBase.fillText(arFocalLine4, 176, arY);
-  arY += arLH + 50;
+  const arFocal = drawRichParagraph(
+    arBase,
+    [
+      {
+        text: 'In its history of 113 years, the Bank faced the most acrimonious incident of cyber-attack in which we had to incur net loss of ₹98.66 crore. On 11th August 2018 and 13th August 2018, Switch of ATM Payment Gateway System and SWIFT Payment Gateway were consecutively hacked and compromised by the hackers. The amount of ₹13.92 crore transferred through ',
+      },
+      { text: arHighlightPhrase, emphasis: true },
+      {
+        text: ' Immediate action was taken and we requested Hang Seng Bank in Hong Kong to hold the amount. With the assistance of Hong Kong Police and the judicial support we will recover ₹8 crore shortly.',
+      },
+    ],
+    176,
+    arY,
+    arColW,
+    arLH,
+    arRegularFont,
+    '#24211d',
+    arEmphasisFont,
+    '#141210',
+  );
+  const arPhraseX = arFocal.placements[0].x;
+  const arTargetLineY = arFocal.placements[0].y;
+  const arPhraseW = arFocal.placements[0].w;
+  arY = arFocal.endY + 46;
 
   arY = drawWrappedParagraph(
     arBase,
-    'Following the incident, the Board instituted a comprehensive forensic audit and overhauled network segmentation, hardware security modules, and round-the-clock security operations monitoring across every branch and payment gateway.',
+    "Due to this cyber-attack, the Bank not only lost money, but the day to day operating system and all payment systems were affected causing direct impact on Bank's transactions until the entire security system was analyzed and restored.",
     176,
     arY,
     arColW,
@@ -792,7 +885,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   arY += 46;
   arY = drawWrappedParagraph(
     arBase,
-    'Despite these extraordinary challenges, deposit confidence remained resilient throughout the year, underscoring the century-old trust placed in the institution by its members and depositors across Maharashtra and Gujarat.',
+    'This cyber-attack that took place in spite of all security systems being in place, shocked not only your Bank, but the entire Banking Sector. Before reinstating the necessary security systems a detailed audit and inspection was carried out. Considering the need of the time, and taking advice from the consultants, we have introduced more efficient and robust security systems in the Bank and your Bank has made additional capital investments in hardening the new systems.',
     176,
     arY,
     arColW,
@@ -801,7 +894,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   arY += 46;
   drawWrappedParagraph(
     arBase,
-    'The Bank continues to pursue international legal recovery measures alongside law enforcement agencies while strengthening capital adequacy and cyber resilience across all core banking channels.',
+    'The cyber-attack and restoration of payment systems back to normalcy caused an impact on the customers and their transactions. Bank faced premature withdrawal of term deposit of approx. ₹500 crore and saving deposits amounting to ₹415 crore and lost ₹3.70 crore from card commission due to this cyber-incident.',
     176,
     arY,
     arColW,
@@ -813,9 +906,9 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   arBase.fillRect(176, arH - 160, arW - 352, 2);
   arBase.font = '500 24px "IBM Plex Mono", monospace';
   arBase.fillStyle = '#4c463d';
-  arBase.fillText('ANNUAL REPORT · FORENSIC EXCERPT', 176, arH - 108);
+  arBase.fillText("CHAIRMAN'S ADDRESS · MILIND KALE, CHAIRMAN", 176, arH - 108);
   arBase.textAlign = 'right';
-  arBase.fillText('PAGE 07', arW - 176, arH - 108);
+  arBase.fillText('3', arW - 176, arH - 108);
   arBase.textAlign = 'left';
 
   const arLiveCanvas = document.createElement('canvas');
@@ -857,7 +950,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   mCtx.fillRect(92, 108, 92, 5);
   mCtx.fillStyle = '#a89b84';
   mCtx.font = '600 24px "IBM Plex Mono", monospace';
-  mCtx.fillText('ARRESTED DOMESTIC CASH-OUT MULES', 92, 158);
+  mCtx.fillText('AMONG THOSE ARRESTED IN INDIA', 92, 158);
 
   mCtx.fillStyle = '#e2dac9';
   mCtx.font = '700 84px "Barlow Condensed", sans-serif';
@@ -871,8 +964,8 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
 
   mCtx.fillStyle = '#9a9fa8';
   mCtx.font = '500 25px "IBM Plex Mono", monospace';
-  mCtx.fillText('RECRUITED FOR SMALL COMMISSIONS · LOCAL ATM WITHDRAWALS', 92, 756);
-  mCtx.fillText('CORE SWITCH INTRUSION OPERATORS REMAINED OVERSEAS', 92, 800);
+  fillTextFit(mCtx, '18 ARRESTED · MOST WITHDREW CASH WITH CLONED COSMOS CARDS', 92, 756, 1216);
+  fillTextFit(mCtx, 'SOME WERE TOLD THEY WERE EXTRAS IN A BOLLYWOOD FILM', 92, 800, 1216);
 
   const mulesCardTex = makeCanvasTexture(mulesCanvas, maxAniso);
   disposables.push(mulesCardTex);
@@ -900,25 +993,41 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   hcCtx.fillText('IN THE HIGH COURT OF JUDICATURE AT BOMBAY', 860, 198);
   hcCtx.font = '600 28px "IBM Plex Mono", monospace';
   hcCtx.fillStyle = '#3c3730';
-  hcCtx.fillText('CRIMINAL APPELLATE JURISDICTION · BAIL APPLICATION', 860, 254);
+  hcCtx.fillText('CRIMINAL APPELLATE JURISDICTION', 860, 254);
 
   hcCtx.fillStyle = 'rgba(28, 25, 21, 0.38)';
   hcCtx.fillRect(224, 294, 1260, 3);
 
-  // Prominent date & finding banner
+  // Case caption in the standard Bombay HC format. No verified order number or date exists in public sources,
+  // so the number, year and parties are left blank rather than invented.
   hcCtx.textAlign = 'left';
   hcCtx.fillStyle = '#9c2018';
   hcCtx.font = '700 54px "Barlow Condensed", sans-serif';
-  hcCtx.fillText('18 JUN 2021  ·  PRIMA FACIE ALLEGATIONS', 224, 404);
+  const hcBanner = 'BAIL APPLICATION NO.  ______  OF  ______';
+  fillTextFit(hcCtx, hcBanner, 224, 404, 1240);
   hcCtx.fillStyle = '#9c2018';
-  hcCtx.fillRect(224, 426, 760, 4);
+  hcCtx.fillRect(224, 426, Math.min(1240, hcCtx.measureText(hcBanner).width), 4);
 
   hcCtx.fillStyle = '#24211d';
   hcCtx.font = '400 35px "Newsreader", Georgia, serif';
-  let hcY = 524;
+  hcCtx.fillText('________________________', 224, 500);
+  hcCtx.textAlign = 'right';
+  hcCtx.fillText('… Applicant', 1464, 500);
+  hcCtx.textAlign = 'center';
+  hcCtx.fillText('Versus', 844, 556);
+  hcCtx.textAlign = 'left';
+  hcCtx.fillText('The State of Maharashtra', 224, 612);
+  hcCtx.textAlign = 'right';
+  hcCtx.fillText('… Respondent', 1464, 612);
+  hcCtx.textAlign = 'left';
+  hcCtx.fillStyle = 'rgba(28, 25, 21, 0.38)';
+  hcCtx.fillRect(224, 650, 1240, 2);
+
+  hcCtx.fillStyle = '#24211d';
+  let hcY = 730;
   hcY = drawWrappedParagraph(
     hcCtx,
-    '1. Heard learned Counsel for the Applicant and learned APP for the State. The prosecution case pertains to the organised cyber fraud committed against the Cosmos Co-operative Bank Ltd., Pune, resulting in fraudulent ATM withdrawals and SWIFT transfers.',
+    '1. Heard learned Counsel for the Applicant and learned APP for the State.',
     224,
     hcY,
     1240,
@@ -927,7 +1036,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   hcY += 38;
   hcY = drawWrappedParagraph(
     hcCtx,
-    '2. Material placed on record by Pune Cyber Police discloses prima facie allegations of active participation in cloned card distribution, domestic cash-out withdrawals, and subsequent layering of illicit proceeds.',
+    '2. The Applicant is an accused in the crime registered with Chaturshringi Police Station, Pune, under Sections 120-B, 420, 467, 468, 469 and 471 read with 34 of the Indian Penal Code and the Information Technology Act, relating to the malware attack on The Cosmos Co-operative Bank Ltd. in August 2018.',
     224,
     hcY,
     1240,
@@ -936,7 +1045,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   hcY += 38;
   hcY = drawWrappedParagraph(
     hcCtx,
-    '3. Investigation indicates that domestic accused operated as field-level cash-out conduits while technical compromise of the payment switch and international command channels originated outside territorial jurisdiction.',
+    '3. According to the prosecution, cloned debit cards of the Bank were used for ATM withdrawals in India and abroad on 11 August 2018, and ₹13.92 crore was transferred through SWIFT to a Hong Kong-based entity on 13 August 2018.',
     224,
     hcY,
     1240,
@@ -952,8 +1061,7 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   hcCtx.font = '600 20px "IBM Plex Mono", monospace';
   hcCtx.textAlign = 'center';
   hcCtx.fillStyle = 'rgba(42, 46, 56, 0.54)';
-  hcCtx.fillText('CERTIFIED COPY', 1240, 1734);
-  hcCtx.fillText('18 JUN 2021', 1240, 1762);
+  hcCtx.fillText('CERTIFIED COPY', 1240, 1748);
   hcCtx.textAlign = 'left';
 
   const bombayHcTex = makeCanvasTexture(hcCanvas, maxAniso);
@@ -970,130 +1078,93 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   const unBase = unBaseCanvas.getContext('2d')!;
   paintArchivalPaperBase(unBase, unW, unH, '#c5bba7', 0.22, 89);
 
-  // Official UN Security Council Document header
+  // Running header of S/2019/171 (final report of the Panel of Experts, 5 March 2019), page 51
   unBase.fillStyle = '#1c1a17';
   unBase.font = '700 32px "Newsreader", Georgia, serif';
   unBase.fillText('S/2019/171', 176, 172);
-  unBase.textAlign = 'right';
-  unBase.fillText('51', unW - 176, 172);
-  unBase.textAlign = 'left';
   unBase.fillStyle = 'rgba(28, 26, 22, 0.45)';
   unBase.fillRect(176, 198, unW - 352, 2.5);
 
   unBase.font = '600 24px "IBM Plex Mono", monospace';
   unBase.fillStyle = '#4a453c';
-  unBase.fillText('UNITED NATIONS SECURITY COUNCIL · PANEL OF EXPERTS REPORT (5 MARCH 2019)', 176, 250);
+  fillTextFit(unBase, 'UNITED NATIONS SECURITY COUNCIL · PANEL OF EXPERTS FINAL REPORT (5 MARCH 2019)', 176, 250, unW - 352);
 
-  unBase.font = '600 44px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#1a1815';
-  unBase.fillText('E.  Attacks on financial institutions and payment switches', 176, 366);
-
-  unBase.font = '400 39px "Newsreader", Georgia, serif';
+  // Body text: verbatim from S/2019/171 page 51 (paragraph 113 continues from page 50)
+  const unRegularFont = '400 39px "Newsreader", Georgia, serif';
+  const unEmphasisFont = '600 39px "Newsreader", Georgia, serif';
+  unBase.font = unRegularFont;
   unBase.fillStyle = '#24211d';
   const unColW = unW - 352;
   const unLH = 62;
   let unY = 468;
 
-  unY = drawWrappedParagraph(
-    unBase,
-    '113.  The Panel continued to investigate Democratic People’s Republic of Korea cyber operations targeting financial institutions and payment infrastructure globally to generate illicit revenue in circumvention of Security Council sanctions.',
-    176,
-    unY,
-    unColW,
-    unLH,
-  );
-  unY += 42;
-
-  // Paragraph 114 — leads straight into exact page center (y ≈ 1140..1540)
-  unY = drawWrappedParagraph(
-    unBase,
-    '114.  In one major August 2018 incident examined by the Panel, perpetrators compromised an Indian cooperative bank’s ATM switch and SWIFT gateway prior to executing simultaneous global cash-out operations:',
-    176,
-    unY,
-    unColW,
-    unLH,
-  );
-  unY += 32;
-
-  // Highlight Line 1 positioned right inside center focal plane
-  const unL1Prefix = 'Specifically, ';
   const unL1Phrase = 'about $13.5 million was withdrawn from Cosmos Bank';
-  const unL1Suffix = ' in Pune';
-  const unL1Y = unY;
-  unBase.fillText(unL1Prefix, 176, unL1Y);
-  const unH1X = 176 + unBase.measureText(unL1Prefix).width;
-  unBase.font = '600 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#141210';
-  unBase.fillText(unL1Phrase, unH1X, unL1Y);
-  const unH1W = unBase.measureText(unL1Phrase).width;
-  unBase.font = '400 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#24211d';
-  unBase.fillText(unL1Suffix, unH1X + unH1W, unL1Y);
-
-  unY += unLH;
-  unBase.fillText('through coordinated fraudulent ATM transactions across 28 countries alongside', 176, unY);
-  unY += unLH;
-  unBase.fillText('unauthorised cross-border SWIFT transfers routed to Hong Kong.', 176, unY);
-  unY += unLH + 46;
-
-  // Paragraph 115 — Highlight Line 2 directly beneath Line 1 in the sharp macro focal band
-  const unL2Prefix = '115.  Technical submissions indicate the attackers ';
   const unL2PhraseA = 'bypassed three main layers of defence';
-  const unL2Y = unY;
-  unBase.fillText(unL2Prefix, 176, unL2Y);
-  const unH2aX = 176 + unBase.measureText(unL2Prefix).width;
-  unBase.font = '600 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#141210';
-  unBase.fillText(unL2PhraseA, unH2aX, unL2Y);
-  const unH2aW = unBase.measureText(unL2PhraseA).width;
-
-  unY += unLH;
-  unBase.font = '400 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#24211d';
-  unBase.fillText('to deploy a proxy switch approving cloned debit cards, prompting international', 176, unY);
-
-  unY += unLH;
-  const unL4Prefix = 'forensic and law-enforcement coordination supported by ';
   const unL4PhraseB = 'INTERPOL';
-  const unL4Suffix = ' and Member States.';
-  const unL4Y = unY;
-  unBase.fillText(unL4Prefix, 176, unL4Y);
-  const unH2bX = 176 + unBase.measureText(unL4Prefix).width;
-  unBase.font = '600 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#141210';
-  unBase.fillText(unL4PhraseB, unH2bX, unL4Y);
-  const unH2bW = unBase.measureText(unL4PhraseB).width;
-  unBase.font = '400 39px "Newsreader", Georgia, serif';
-  unBase.fillStyle = '#24211d';
-  unBase.fillText(unL4Suffix, unH2bX + unH2bW, unL4Y);
+  const un113 = drawRichParagraph(
+    unBase,
+    [
+      {
+        text: 'illegally force the transfer of over $20 million. In May 2018, a Democratic People’s Republic of Korea cyberattack by an advanced persistent threat group resulted in $10 million being transferred from Banco de Chile mainly to accounts in Hong Kong via unauthorized transactions using SWIFT. Using IP addresses and other details published by the United States Department of Justice, open-source technical analysis has linked the perpetrators with Lab 110,¹¹³ which according to the United States is part of the Reconnaissance General Bureau.¹¹⁴ Then, in August 2018, ',
+      },
+      { text: unL1Phrase, emphasis: true },
+      {
+        text: ' in India in more than 14,000 simultaneous automatic teller machine (ATM) withdrawals in 28 countries as well as in additional transfers to an account belonging to a Hong Kong-based company using SWIFT. On 2 October 2018, the United States responded to these ATM withdrawal attacks by issuing a “FASTCash Campaign” alert for the Democratic People’s Republic of Korea.¹¹⁵ These more recent attacks show how the Democratic People’s Republic of Korea has become an increasingly sophisticated actor in cyberattacks for financial gain, with tools and tactics steadily improving. The Cosmos attack was a more advanced, well-planned and highly coordinated operation that ',
+      },
+      { text: unL2PhraseA, emphasis: true },
+      { text: ' contained in International Criminal Police Organization (' },
+      { text: unL4PhraseB, emphasis: true },
+      {
+        text: ') banking/ATM attack mitigation guidance.¹¹⁶ Not only were the actors able to compromise the SWIFT network in the Cosmos case to transfer the funds to other accounts, but they simultaneously compromised internal bank processes to bypass transaction verification procedures and order worldwide transfers to almost 30 countries where funds were physically withdrawn by individuals in more than 10,000 separate transactions over a weekend.',
+      },
+    ],
+    176,
+    unY,
+    unColW,
+    unLH,
+    unRegularFont,
+    '#24211d',
+    unEmphasisFont,
+    '#141210',
+  );
+  const unH1X = un113.placements[0].x;
+  const unL1Y = un113.placements[0].y;
+  const unH1W = un113.placements[0].w;
+  const unH2aX = un113.placements[1].x;
+  const unL2Y = un113.placements[1].y;
+  const unH2aW = un113.placements[1].w;
+  const unH2bX = un113.placements[2].x;
+  const unL4Y = un113.placements[2].y;
+  const unH2bW = un113.placements[2].w;
+  unY = un113.endY + 42;
 
-  unY += unLH + 48;
   unY = drawWrappedParagraph(
     unBase,
-    '116.  The Panel notes that the modus operandi mirrors prior Lazarus Group intrusions against payment switches, combining reconnaissance, credential theft, and rapid international cash-out networks operating across multiple jurisdictions.',
+    '114.  The Panel notes that in addition to attacks on fiat currency, cyberattacks involving cryptocurrencies provide the Democratic People’s Republic of Korea with more ways to evade sanctions given that they are harder to trace, can be laundered many times and are independent from government regulation. In the 2017 WannaCry attack by the Reconnaissance General Bureau, the ransom demand was made in cryptocurrency.',
     176,
     unY,
     unColW,
     unLH,
   );
   unY += 42;
-  drawWrappedParagraph(
+  // Only set paragraph 115 if it fits above the footer rule
+  if (unY + unLH * 4 < unH - 190) drawWrappedParagraph(
     unBase,
-    '117.  Member States reported that illicit proceeds from fraudulent ATM withdrawals and cross-border wire transfers were rapidly layered through shell accounts and regional brokers to obscure beneficial ownership.',
+    '115.  In its most recent final report, the Panel included information showing that the Reconnaissance General Bureau agents (and family members) responsible for illegal financial activities in Europe, including large bank transfers to accounts in the European Union and Asia, were both highly trained and skilled in the field of information technology.',
     176,
     unY,
     unColW,
     unLH,
   );
 
-  // Official UN bottom doc code
+  // UN document footer: page number and job number as printed on page 51
   unBase.fillStyle = 'rgba(28, 26, 22, 0.30)';
   unBase.fillRect(176, unH - 160, unW - 352, 2);
   unBase.font = '500 22px "IBM Plex Mono", monospace';
   unBase.fillStyle = '#4a443b';
-  unBase.fillText('19-01189 (E)  ·  SECURITY COUNCIL RESOLUTION 1874 (2009)', 176, unH - 108);
+  unBase.fillText('51/379', 176, unH - 108);
   unBase.textAlign = 'right';
-  unBase.fillText('51 / 379', unW - 176, unH - 108);
+  unBase.fillText('19-01704', unW - 176, unH - 108);
   unBase.textAlign = 'left';
 
   const unLiveCanvas = document.createElement('canvas');
@@ -1154,26 +1225,26 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   const rows: ReadonlyArray<{ org: string; tag: string; finding: string; accent: string }> = [
     {
       org: 'UN PANEL OF EXPERTS',
-      tag: 'S/2019/171 · MAR 2019',
-      finding: 'Attributed ~$13.5M Cosmos Bank operation to DPRK-linked Lazarus actors bypassing three layers of defence.',
+      tag: 'S/2019/171 · 5 MAR 2019',
+      finding: 'Para. 113 lists the Cosmos Bank attack among DPRK cyberattacks: about $13.5 million via 14,000+ ATM withdrawals in 28 countries and SWIFT transfers to Hong Kong.',
       accent: '#ba2b20',
     },
     {
-      org: 'U.S. CISA & FBI',
-      tag: 'HIDDEN COBRA · OCT 2018',
-      finding: 'Linked FASTCash ATM switch malware campaign and pre-attack global ATM cash-out alert to DPRK state actors.',
+      org: 'U.S. DHS, TREASURY & FBI',
+      tag: 'TA18-275A · 2 OCT 2018',
+      finding: 'HIDDEN COBRA – FASTCash Campaign: attributed an ATM cash-out scheme run through compromised bank payment switch servers to the North Korean government.',
       accent: '#ba2b20',
     },
     {
       org: 'PUNE POLICE CYBER CELL',
-      tag: 'CHARGE SHEET · 2018–19',
-      finding: 'Tracked domestic ATM mules, cloned card distributors & money-laundering handlers across Indian cities.',
+      tag: 'CHARGE SHEET · DEC 2018',
+      finding: 'SIT arrested 18 people and filed a 1,700-page charge sheet against nine accused, followed by two supplementary charge sheets.',
       accent: '#b89b62',
     },
     {
-      org: 'INDIAN COURTS',
-      tag: 'BOMBAY HC / PUNE SESSIONS',
-      finding: 'Recorded prima facie findings & convicted 11 domestic participants; core switch architects remain unapprehended.',
+      org: 'PUNE MAGISTRATE COURT',
+      tag: 'JMFC PUNE · 15 APR 2023',
+      finding: 'Convicted 11 accused, mostly ATM cash-out mules. Four others are still wanted; police suspect three are in Dubai.',
       accent: '#b89b62',
     },
   ];
@@ -1248,14 +1319,14 @@ export function createSc05Textures(maxAniso: number): Sc05Textures {
   const verdictSlip1Tex = buildVerdictSlip(
     'FEB 2020  ·  ASSET RECOVERY',
     '₹ 5.72 CR RECOVERED',
-    'Frozen proceeds repatriated from Hong Kong correspondent accounts — a fraction of the ₹94.42 Crore total drain.',
+    'First instalment returned to Cosmos Bank under a Hong Kong court order, out of at least ₹10 crore frozen at Hang Seng Bank.',
     '#8f7240',
     111,
   );
   const verdictSlip2Tex = buildVerdictSlip(
-    'APR 2023  ·  PUNE SESSIONS COURT',
+    '15 APR 2023  ·  MAGISTRATE COURT, PUNE',
     '11 CONVICTED',
-    'Domestic withdrawal mules and local handlers sentenced; the core architects who compromised the switch remain at large.',
+    'Seven sentenced to 4 years 7 months, two to 4 years and two to 3 years. Four other accused are still wanted.',
     '#a32219',
     117,
   );

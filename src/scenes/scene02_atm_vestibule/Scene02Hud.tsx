@@ -152,6 +152,14 @@ export function Scene02Hud({
             >
               SC-04 SWIFT Terminal
             </button>
+              <span className="text-white/20">/</span>
+              <button
+                type="button"
+                onClick={() => onSwitchScene('sc05')}
+                className="text-[#7c828d] hover:text-[#ece8df] pb-0.5 transition-colors"
+              >
+                SC-05 Forensic Desk
+              </button>
         </div>
       )}
 
