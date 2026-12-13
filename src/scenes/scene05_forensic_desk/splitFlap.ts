@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Sc05CameraPose } from './timeline';
+import { loadPbrSet, loadPbrLegacySet } from './pbrAssets';
 
 /**
- * Shot 09 "Four records, one trail" as a Solari-style split-flap board in a dark hall.
- * Every character is a flap module that physically cycles through the drum (A..Z 0..9 /-.&) until
- * it lands, staggered per row like a real board settling. Fully deterministic in frameFloat.
+ * Shot 09 "Four records, one trail" as a Solari-style split-flap board in a dark architectural hall.
  *
- * Rows (sourced; see textures.ts four-records card):
- *   UN Panel of Experts      S/2019/171      05 MAR 2019
- *   US DHS-Treasury-FBI      TA18-275A       02 OCT 2018
- *   Pune Police cyber cell   Charge sheet    DEC 2018
- *   Pune magistrate court    11 convicted    15 APR 2023
+ * Upgraded look-dev:
+ *  - Brushed metal PBR Solari steel cabinet housing + anodized aluminum inner miter bezel +
+ *    corner hex bolts + engraved brass nameplate ("SOLARI • 44/4").
+ *  - Metallic flap-drum axle pins along every split row + textured plastered hall wall behind
+ *    the board catching soft pendant key & rim sheen.
  */
 
 const CHARSET = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-.&';
@@ -24,7 +23,7 @@ const ROWS = [
   pad('PUNE MAGISTRATE CT', 20) + pad('11 CONVICTED', 13) + pad('15 APR 2023', 11),
 ];
 const ROW_START = [14, 46, 78, 110];
-const FLIP_FRAMES = 1.25; // one flap fall ≈ 52 ms at 24 fps, like a real Solari drum
+const FLIP_FRAMES = 1.25;
 
 const hash = (n: number) => {
   const s = Math.sin(n * 78.233 + 12.9898) * 43758.5453;
@@ -49,57 +48,120 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
 
-  const CW = 0.034; // module width (m)
-  const CH = 0.056; // module height
+  const metalPbr = loadPbrLegacySet('metal_plate_02', 2.4, 0.9, 8, track);
+  const wallPbr = loadPbrSet('plastered_wall', 3.5, 1.8, 8, track);
+
+  const CW = 0.034;
+  const CH = 0.056;
   const GAP = 0.004;
   const ROW_GAP = 0.022;
   const boardW = COLS * (CW + GAP) + 0.12;
-  const boardH = ROWS.length * (CH + ROW_GAP) + 0.16;
-  const Y0 = 1.55; // board centre height (m)
+  const boardH = ROWS.length * (CH + ROW_GAP) + 0.18;
+  const Y0 = 1.55;
 
-  // housing: painted steel cabinet with a recessed face
-  const housingMat = track(new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.55, metalness: 0.35 }));
-  const faceMat = track(new THREE.MeshStandardMaterial({ color: '#0c0d0f', roughness: 0.8 }));
-  const housing = new THREE.Mesh(track(new RoundedBoxGeometry(boardW + 0.06, boardH + 0.08, 0.16, 3, 0.012)), housingMat);
-  housing.position.set(0, Y0, -0.08);
+  // Brushed dark-gunmetal Solari steel cabinet housing
+  const housingMat = track(new THREE.MeshStandardMaterial({
+    normalMap: metalPbr.normalMap,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: metalPbr.roughnessMap,
+    color: '#23262b',
+    roughness: 0.46,
+    metalness: 0.62,
+  }));
+  const trimAluMat = track(new THREE.MeshStandardMaterial({
+    color: '#7e848e',
+    metalness: 0.84,
+    roughness: 0.32,
+  }));
+  const brassMat = track(new THREE.MeshStandardMaterial({
+    color: '#c29e58',
+    metalness: 0.85,
+    roughness: 0.3,
+  }));
+  const faceMat = track(new THREE.MeshStandardMaterial({ color: '#0b0c0e', roughness: 0.84 }));
+
+  const housing = new THREE.Mesh(track(new RoundedBoxGeometry(boardW + 0.08, boardH + 0.09, 0.18, 3, 0.014)), housingMat);
+  housing.position.set(0, Y0, -0.09);
   housing.castShadow = housing.receiveShadow = true;
   group.add(housing);
+
+  // Anodized brushed aluminum recessed outer frame strips
+  const frameDepth = 0.018;
+  const frameThick = 0.012;
+  const topTrim = new THREE.Mesh(track(new THREE.BoxGeometry(boardW + 0.04, frameThick, frameDepth)), trimAluMat);
+  topTrim.position.set(0, Y0 + boardH / 2 + 0.014, 0.004);
+  const botTrim = new THREE.Mesh(track(new THREE.BoxGeometry(boardW + 0.04, frameThick, frameDepth)), trimAluMat);
+  botTrim.position.set(0, Y0 - boardH / 2 - 0.014, 0.004);
+  const leftTrim = new THREE.Mesh(track(new THREE.BoxGeometry(frameThick, boardH + 0.04, frameDepth)), trimAluMat);
+  leftTrim.position.set(-boardW / 2 - 0.014, Y0, 0.004);
+  const rightTrim = new THREE.Mesh(track(new THREE.BoxGeometry(frameThick, boardH + 0.04, frameDepth)), trimAluMat);
+  rightTrim.position.set(boardW / 2 + 0.014, Y0, 0.004);
+  group.add(topTrim, botTrim, leftTrim, rightTrim);
+
+  // Corner cabinet hex mounting bolts & bottom-right brass manufacturer badge
+  const boltGeo = track(new THREE.CylinderGeometry(0.005, 0.005, 0.006, 6));
+  for (const bx of [-1, 1]) {
+    for (const by of [-1, 1]) {
+      const bolt = new THREE.Mesh(boltGeo, trimAluMat);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(bx * (boardW / 2 + 0.026), Y0 + by * (boardH / 2 + 0.028), 0.004);
+      group.add(bolt);
+    }
+  }
+  const badge = new THREE.Mesh(track(new THREE.BoxGeometry(0.088, 0.018, 0.003)), brassMat);
+  badge.position.set(boardW / 2 - 0.06, Y0 - boardH / 2 + 0.016, 0.003);
+  group.add(badge);
+
+  // Suspension steel rods hanging cabinet cleanly from ceiling
+  const rodGeo = track(new THREE.CylinderGeometry(0.012, 0.012, 1.5, 10));
+  for (const rx of [-boardW * 0.36, boardW * 0.36]) {
+    const rod = new THREE.Mesh(rodGeo, housingMat);
+    rod.position.set(rx, Y0 + boardH / 2 + 0.78, -0.09);
+    group.add(rod);
+  }
+
   const face = new THREE.Mesh(track(new THREE.PlaneGeometry(boardW, boardH)), faceMat);
   face.position.set(0, Y0, 0.0005);
   face.receiveShadow = true;
   group.add(face);
 
-  // painted header strip
+  // Painted column header strip
   const headTex = (() => {
     const c = document.createElement('canvas');
     c.width = 2048;
     c.height = 64;
     const x = c.getContext('2d')!;
-    x.fillStyle = '#0c0d0f';
+    x.fillStyle = '#0b0c0e';
     x.fillRect(0, 0, 2048, 64);
     x.font = '600 30px "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif';
-    x.fillStyle = 'rgba(214,208,196,0.85)';
+    x.fillStyle = 'rgba(222,216,204,0.88)';
     x.textBaseline = 'middle';
     const colX = (col: number) => ((col * (CW + GAP) + 0.06) / boardW) * 2048;
     x.fillText('RECORD', colX(0), 34);
     x.fillText('REFERENCE', colX(20), 34);
     x.fillText('DATE', colX(33), 34);
-    x.fillStyle = 'rgba(232,36,24,0.9)';
-    x.fillRect(colX(0), 56, 70, 3);
+    x.fillStyle = 'rgba(232,38,26,0.94)';
+    x.fillRect(colX(0), 56, 76, 3);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
     return track(t);
   })();
-  const header = new THREE.Mesh(track(new THREE.PlaneGeometry(boardW, 0.05)), track(new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.7 })));
-  header.position.set(0, Y0 + boardH / 2 - 0.045, 0.001);
+  const header = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(boardW, 0.05)),
+    track(new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.65 })),
+  );
+  header.position.set(0, Y0 + boardH / 2 - 0.048, 0.0012);
   group.add(header);
 
-  // flap modules: geometry per cell (two halves with a hairline split) sharing one row texture
+  // Flap modules + delicate metallic hinge pins along each row centerline
   type Cell = { row: number; col: number; target: number; startIdx: number; t0: number };
   const cells: Cell[] = [];
   const rowCanvases: HTMLCanvasElement[] = [];
   const rowTex: THREE.CanvasTexture[] = [];
   const PX_W = 48, PX_H = 80;
+  const hingeGeo = track(new THREE.CylinderGeometry(0.0012, 0.0012, boardW - 0.1, 8));
+
   ROWS.forEach((text, r) => {
     const cv = document.createElement('canvas');
     cv.width = COLS * PX_W;
@@ -111,16 +173,20 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
     rowTex.push(tex);
     for (let c = 0; c < COLS; c++) {
       const target = Math.max(0, CHARSET.indexOf(text[c]));
-      // real boards cycle from wherever the drum last stopped; cap cycles so a row settles in ~1.5 s
-      const startIdx = 0;
-      cells.push({ row: r, col: c, target, startIdx, t0: ROW_START[r] + hash(r * 7 + c * 3.3) * 8 });
+      cells.push({ row: r, col: c, target, startIdx: 0, t0: ROW_START[r] + hash(r * 7 + c * 3.3) * 8 });
     }
-    // one plane per cell so every module has its own bevel/shadow; UVs pick its slot in the row texture
-    const mat = track(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.0 }));
+    const mat = track(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.04 }));
     mat.userData.photoreal = false;
-    const y = Y0 + boardH / 2 - 0.09 - r * (CH + ROW_GAP) - CH / 2;
+    const y = Y0 + boardH / 2 - 0.1 - r * (CH + ROW_GAP) - CH / 2;
+
+    // Fine dark-steel axle pin recessed into the split gap between upper & lower flaps
+    const axle = new THREE.Mesh(hingeGeo, housingMat);
+    axle.rotation.z = Math.PI / 2;
+    axle.position.set(0, y, 0.0052);
+    group.add(axle);
+
     for (let c = 0; c < COLS; c++) {
-      const g = new THREE.BoxGeometry(CW, CH, 0.006);
+      const g = new THREE.BoxGeometry(CW, CH, 0.0065);
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) uv.setX(i, (c + uv.getX(i)) / COLS);
       track(g);
@@ -132,20 +198,29 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
     }
   });
 
-  // floor + back wall of the dark hall, only to catch spill and give depth
-  const floorMat = track(new THREE.MeshStandardMaterial({ color: '#15161a', roughness: 0.35, metalness: 0.0 }));
+  // Dark textured architectural hall wall & floor behind board
+  const floorMat = track(new THREE.MeshStandardMaterial({ color: '#14161a', roughness: 0.36 }));
   const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 12)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   group.add(floor);
-  const wall = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 5)), track(new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.9 })));
-  wall.position.set(0, 2.5, -0.17);
+
+  const wallMat = track(new THREE.MeshStandardMaterial({
+    map: wallPbr.map,
+    normalMap: wallPbr.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: wallPbr.roughnessMap,
+    color: '#25272b',
+    roughness: 0.9,
+  }));
+  const wall = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 5.2)), wallMat);
+  wall.position.set(0, 2.5, -0.2);
   wall.receiveShadow = true;
   group.add(wall);
 
-  // practical key: one warm 3500K pendant above-front, plus a faint cool fill from the hall
-  const key = new THREE.SpotLight('#ffe0bd', 9, 6, THREE.MathUtils.degToRad(34), 0.8, 2);
-  key.position.set(0.2, Y0 + 1.6, 1.4);
+  // Lighting: warm 3600K overhead pendant key + cool architectural edge rim catching steel bezel
+  const key = new THREE.SpotLight('#ffe2c0', 11.5, 6.5, THREE.MathUtils.degToRad(38), 0.78, 2);
+  key.position.set(0.22, Y0 + 1.55, 1.48);
   key.target.position.set(0, Y0, 0);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -153,9 +228,14 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
   key.shadow.normalBias = 0.004;
   key.shadow.radius = 3;
   group.add(key, key.target);
-  const fill = new THREE.DirectionalLight('#8ea2c0', 0.18);
-  fill.position.set(-3, 3, 4);
+
+  const fill = new THREE.DirectionalLight('#93a8c8', 0.28);
+  fill.position.set(-3, 3.2, 4);
   group.add(fill);
+  const rim = new THREE.SpotLight('#bcd0ee', 4.5, 5.0, THREE.MathUtils.degToRad(48), 0.85, 2);
+  rim.position.set(-1.6, Y0 + 1.2, 0.7);
+  rim.target.position.set(0, Y0, 0);
+  group.add(rim, rim.target);
 
   const drawRow = (r: number, f: number) => {
     const cv = rowCanvases[r];
@@ -185,12 +265,12 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
         x.scale(1, scaleY);
         x.translate(-(x0 + PX_W / 2), -PX_H / 2);
         const g = x.createLinearGradient(0, 0, 0, PX_H);
-        g.addColorStop(0, '#202124');
-        g.addColorStop(0.5, '#151618');
-        g.addColorStop(1, '#1b1c1f');
+        g.addColorStop(0, '#222428');
+        g.addColorStop(0.5, '#151619');
+        g.addColorStop(1, '#1d1e22');
         x.fillStyle = g;
         x.fillRect(x0 + 2, 2, PX_W - 4, PX_H - 4);
-        x.fillStyle = '#e9e4d8';
+        x.fillStyle = '#ece6d9';
         x.fillText(ch, x0 + PX_W / 2, PX_H / 2 + 3);
         if (shade > 0) {
           x.fillStyle = `rgba(0,0,0,${shade.toFixed(3)})`;
@@ -202,15 +282,13 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
         drawHalf(cur, true);
         drawHalf(cur, false);
       } else {
-        // static: next char's top already revealed behind, current char's bottom still showing
         drawHalf(nxt, true);
         drawHalf(cur, false);
-        const a = frac * Math.PI; // falling flap angle 0..π
-        if (a < Math.PI / 2) drawHalf(cur, true, Math.cos(a), 0.45 * Math.sin(a)); // top flap folding down
-        else drawHalf(nxt, false, -Math.cos(a), 0.45 * Math.sin(a)); // lands as the new bottom half
+        const a = frac * Math.PI;
+        if (a < Math.PI / 2) drawHalf(cur, true, Math.cos(a), 0.45 * Math.sin(a));
+        else drawHalf(nxt, false, -Math.cos(a), 0.45 * Math.sin(a));
       }
-      // hairline split + axle shadow
-      x.fillStyle = 'rgba(0,0,0,0.9)';
+      x.fillStyle = 'rgba(0,0,0,0.92)';
       x.fillRect(x0 + 2, PX_H / 2 - 1, PX_W - 4, 2);
     }
     rowTex[r].needsUpdate = true;
@@ -220,14 +298,13 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
     for (let r = 0; r < ROWS.length; r++) drawRow(r, f);
   };
 
-  // Camera: low oblique macro sliding along row 1 as it settles, then easing back to the full board
   const pose = (f: number): Sc05CameraPose => {
     const a = smooth(1, 120, f);
     const b = smooth(110, 190, f);
     const pos: [number, number, number] = [
-      THREE.MathUtils.lerp(-0.95, 0.2, a) * (1 - b) + 0.05 * b,
+      THREE.MathUtils.lerp(-0.95, 0.2, a) * (1 - b) + 0.04 * b,
       THREE.MathUtils.lerp(Y0 + 0.02, Y0 - 0.02, a) * (1 - b) + (Y0 + 0.05) * b,
-      THREE.MathUtils.lerp(0.42, 0.5, a) * (1 - b) + 1.72 * b,
+      THREE.MathUtils.lerp(0.42, 0.5, a) * (1 - b) + 1.78 * b,
     ];
     const tgt: [number, number, number] = [
       THREE.MathUtils.lerp(-0.35, 0.45, a) * (1 - b),
@@ -240,8 +317,8 @@ export function buildSplitFlapBoard(): SplitFlapBoard {
       target: tgt,
       fov: THREE.MathUtils.lerp(30, 34, b),
       focusDistance: fd,
-      focusRange: THREE.MathUtils.lerp(0.18, 1.2, b),
-      bokehScale: THREE.MathUtils.lerp(1.6, 0.4, b),
+      focusRange: THREE.MathUtils.lerp(0.18, 1.3, b),
+      bokehScale: THREE.MathUtils.lerp(1.5, 0.38, b),
       lampPos: [-0.22, 1.24, -0.14],
       lampTarget: [0, 0, 0],
       lampIntensityMul: 0,

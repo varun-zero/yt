@@ -531,11 +531,6 @@ export class ForensicDeskEngine {
       this.composer?.dispose();
       this.composer = null;
       this.n8aoPass = null;
-    this.earth?.dispose();
-    this.building?.dispose();
-    this.flapBoard?.dispose();
-    this.printer?.dispose();
-    for (const st of Object.values(this.stages)) st?.dispose();
       this.bloomEffect = null;
       this.dofEffect = null;
       this.vignetteEffect = null;
@@ -802,6 +797,11 @@ export class ForensicDeskEngine {
 
     this.controls.dispose();
     this.composer?.dispose();
+    this.earth?.dispose();
+    this.building?.dispose();
+    this.flapBoard?.dispose();
+    this.printer?.dispose();
+    for (const st of Object.values(this.stages)) st?.dispose();
     this.rig.dispose();
     this.textures.dispose();
     this.fallbackEnvTex?.dispose();
