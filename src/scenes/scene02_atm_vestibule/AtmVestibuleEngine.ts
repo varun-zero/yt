@@ -15,6 +15,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { applyPhotorealPass } from '../shared/photorealPass';
+import { CctvEffect, CctvOsd } from './cctvEffect';
 
 import {
   ATM_ANCHOR,
@@ -145,6 +146,9 @@ export class AtmVestibuleEngine {
   private bloomEffect: BloomEffect | null = null;
   private dofEffect: DepthOfFieldEffect | null = null;
   private vignetteEffect: VignetteEffect | null = null;
+  // cam4 = DVR footage from the cabin's ceiling dome camera (display-referred, after AgX)
+  private cctvEffect: CctvEffect | null = null;
+  private cctvOsd: CctvOsd | null = null;
 
   private textures: Sc02Textures;
   private palette: Sc02MaterialPalette;
@@ -532,6 +536,11 @@ export class AtmVestibuleEngine {
         toneMappingEffect,
       );
       this.composer.addPass(effectPass);
+
+      this.cctvOsd = new CctvOsd();
+      this.cctvEffect = new CctvEffect(this.cctvOsd.texture);
+      this.cctvEffect.setActive(this.cameraMode === 'cam4');
+      this.composer.addPass(new EffectPass(this.camera, this.cctvEffect));
     } catch (err) {
       console.warn('Post-processing init fallback to direct AgX render:', err);
       this.composer = null;
@@ -687,7 +696,19 @@ export class AtmVestibuleEngine {
     forceHud: boolean,
     snapCamera: boolean,
   ): Sc02FrameState {
+    // cam4 is DVR footage: Indian bank DVRs in 2018 recorded at 12 fps to stretch HDD retention,
+    // so the picture holds every second frame of the 24 fps timeline (deterministic).
+    if (this.cameraMode === 'cam4') {
+      frameFloat = 1 + Math.floor((Math.max(1, frameFloat) - 1) / 2) * 2;
+    }
     const state = evaluateSc02State(frameFloat);
+    if (this.cctvEffect && this.cctvOsd) {
+      this.cctvEffect.setActive(this.cameraMode === 'cam4');
+      if (this.cameraMode === 'cam4') {
+        this.cctvOsd.update(state.istTime.replace(' IST', ''));
+        this.cctvEffect.setFrame(frameFloat);
+      }
+    }
 
     // 1. Update cabin environment: ballast shimmer, AC draft stray receipt, & passing traffic bokeh
     this.vestibuleSet.updateEnvironment(state);

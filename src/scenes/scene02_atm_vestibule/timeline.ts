@@ -383,9 +383,10 @@ export function evaluateSc02Camera(mode: Sc02CameraId, frameInput: number): Sc02
 
   if (mode === 'cam4') {
     // Authentic high-corner 26mm f/5.6 CCTV surveillance angle inside 2.15m x 2.35m x 2.58m bounds
-    const px = 0.78 + driftX * 0.2;
-    const py = 2.42 + driftY * 0.15;
-    const pz = 0.94;
+    // Locked-off ceiling dome (2.8 mm lens on a 1/3" sensor ~ 100� H / 64� V): no drift, no breathing
+    const px = 0.80;
+    const py = 2.44;
+    const pz = 0.96;
 
     const tx = -0.54;
     const ty = 0.94;
@@ -395,7 +396,7 @@ export function evaluateSc02Camera(mode: Sc02CameraId, frameInput: number): Sc02
     return {
       position: [px, py, pz],
       target: [tx, ty, tz],
-      fov: 57,
+      fov: 64,
       focusDistance,
       aperture: 0.00016,
     };
