@@ -4,9 +4,10 @@ import { Scene01WarTableView } from './scenes/scene01_war_table/Scene01WarTableV
 import { Scene02VestibuleView } from './scenes/scene02_atm_vestibule/Scene02VestibuleView';
 import { Scene03SwitchView } from './scenes/scene03_payment_switch/Scene03SwitchView';
 import { Scene04SwiftView } from './scenes/scene04_swift_terminal/Scene04SwiftView';
+import { Scene05DeskView } from './scenes/scene05_forensic_desk/Scene05DeskView';
 import { SceneCharLabView } from './scenes/scene_char_lab/SceneCharLabView';
 
-export type EpisodeSceneId = 'sc01' | 'sc02' | 'sc03' | 'sc04' | 'char_lab';
+export type EpisodeSceneId = 'sc01' | 'sc02' | 'sc03' | 'sc04' | 'sc05' | 'char_lab';
 
 function resolveInitialScene(): EpisodeSceneId {
   if (typeof window === 'undefined') return 'sc02';
@@ -16,6 +17,7 @@ function resolveInitialScene(): EpisodeSceneId {
   if (s === 'sc02' || s === '02' || s === 'atm' || s === 'vestibule') return 'sc02';
   if (s === 'sc03' || s === '03' || s === 'switch' || s === 'datacenter') return 'sc03';
   if (s === 'sc04' || s === '04' || s === 'swift' || s === 'treasury') return 'sc04';
+  if (s === 'sc05' || s === '05' || s === 'desk' || s === 'forensic' || s === 'map') return 'sc05';
   if (s === 'char_lab' || s === 'charlab' || s === 'character') return 'char_lab';
   return 'sc02';
 }
@@ -76,6 +78,16 @@ export default function App() {
     return (
       <Scene04SwiftView
         key="sc04"
+        initialUiMode={initialUiMode}
+        onSwitchScene={handleSwitchScene}
+      />
+    );
+  }
+
+  if (sceneId === 'sc05') {
+    return (
+      <Scene05DeskView
+        key="sc05"
         initialUiMode={initialUiMode}
         onSwitchScene={handleSwitchScene}
       />

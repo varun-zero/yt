@@ -180,6 +180,7 @@ export class AtmVestibuleEngine {
 
   private frameId = 0;
   private isDisposed = false;
+  private readonly assetAbortController = new AbortController();
   private lastNow = performance.now();
   private lastHudSyncNow = 0;
   private needsSnapCamera = true;
@@ -550,7 +551,10 @@ export class AtmVestibuleEngine {
 
   private async loadRealAssets(): Promise<boolean> {
     try {
-      const pbr = await loadSc02ExternalPbrAssets(this.renderer);
+      const pbr = await loadSc02ExternalPbrAssets(
+        this.renderer,
+        this.assetAbortController.signal,
+      );
       if (this.isDisposed) {
         pbr.disposeAll();
         return false;
@@ -586,8 +590,8 @@ export class AtmVestibuleEngine {
       this.applySceneAtFrame(curFrame, 1 / SC02_FPS, true, true);
       this.renderFrameOnce();
       return true;
-    } catch (err) {
-      console.error('Scene 02 PBR asset load error:', err);
+    } catch {
+      // Procedural PBR fallback materials remain active if external texture fetch is interrupted.
       return false;
     }
   }
@@ -870,6 +874,7 @@ export class AtmVestibuleEngine {
 
   public dispose(): void {
     this.isDisposed = true;
+    this.assetAbortController.abort();
     window.cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
 
