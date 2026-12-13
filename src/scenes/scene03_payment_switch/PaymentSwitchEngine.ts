@@ -481,6 +481,21 @@ export class PaymentSwitchEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
+      // Real plastered_wall scan on the UPS corridor wall behind the glass (breaks the flat amber plane)
+      if (pbr.wallPlaster) {
+        this.scene.traverse((o) => {
+          const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (!mm || mm.name !== 'sc03_ups_corridor_plaster' || mm.userData.plasterApplied) return;
+          mm.userData.plasterApplied = true;
+          mm.map = pbr.wallPlaster!.map ?? null;
+          mm.emissiveMap = pbr.wallPlaster!.map ?? null; // corridor spill self-glow follows the plaster texture
+          mm.normalMap = pbr.wallPlaster!.normalMap ?? null;
+          mm.normalScale = new THREE.Vector2(0.9, 0.9);
+          mm.roughnessMap = pbr.wallPlaster!.roughnessMap ?? null;
+          mm.emissiveIntensity = 0.12;
+          mm.needsUpdate = true;
+        });
+      }
       applyPhotorealPass(this.scene, { maxBevel: 0.0015, roughnessBreakup: 0.22, albedoBreakup: 0.06 });
 
       if (pbr.envMap) {

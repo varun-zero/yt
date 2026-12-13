@@ -76,10 +76,10 @@ function createBeveledBoxGeometry(
 export function createSc04MaterialPalette(textures: Sc04Textures): Sc04MaterialPalette {
   const deskWood = new THREE.MeshPhysicalMaterial({
     color: '#2e241d',
-    roughness: 0.44,
-    metalness: 0.04,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.42,
+    roughness: 0.58, // matte laminate: broad soft sheen, no plastic hotspot
+    metalness: 0.0,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.5,
   });
 
   const deskEdgeBand = new THREE.MeshStandardMaterial({
@@ -207,11 +207,11 @@ export function createSc04MaterialPalette(textures: Sc04Textures): Sc04MaterialP
     if (pbr.darkWoodDesk) {
       if (pbr.darkWoodDesk.map) {
         deskWood.map = pbr.darkWoodDesk.map;
-        deskWood.color.set('#564538');
+        deskWood.color.set('#4a372a'); // deeper walnut-laminate tone so the 2900K lamp pool reads rich
       }
       if (pbr.darkWoodDesk.normalMap) {
         deskWood.normalMap = pbr.darkWoodDesk.normalMap;
-        deskWood.normalScale = new THREE.Vector2(0.32, 0.32);
+        deskWood.normalScale = new THREE.Vector2(0.6, 0.6);
       }
       if (pbr.darkWoodDesk.roughnessMap) {
         deskWood.roughnessMap = pbr.darkWoodDesk.roughnessMap;
@@ -263,7 +263,7 @@ export function createSc04MaterialPalette(textures: Sc04Textures): Sc04MaterialP
       }
       if (pbr.plasteredWall.normalMap) {
         plasterWall.normalMap = pbr.plasteredWall.normalMap;
-        plasterWall.normalScale = new THREE.Vector2(0.32, 0.32);
+        plasterWall.normalScale = new THREE.Vector2(0.85, 0.85); // visible trowel micro-relief under raking dawn light
       }
       if (pbr.plasteredWall.roughnessMap) {
         plasterWall.roughnessMap = pbr.plasteredWall.roughnessMap;

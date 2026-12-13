@@ -25,6 +25,8 @@ function resolveInitialUiMode(): UiMode {
   const params = new URLSearchParams(window.location.search);
   const cleanParam = params.get('clean');
   if (cleanParam === '1' || cleanParam === 'true') return 'clean';
+  const hudParam = params.get('hud');
+  if (hudParam === '0' || hudParam === 'off' || hudParam === 'false') return 'clean';
   if (params.get('hud') === 'minimal') return 'minimal';
   return 'interactive';
 }

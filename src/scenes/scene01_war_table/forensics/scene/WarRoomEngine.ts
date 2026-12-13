@@ -294,7 +294,7 @@ export class WarRoomEngine {
       this.n8aoPass = new N8AOPass(this.scene, this.camera, width, height);
       Object.assign(this.n8aoPass.configuration, {
         halfRes: false, aoSamples: 16, denoiseSamples: 8, denoiseRadius: 10,
-        aoRadius: 0.09, distanceFalloff: 0.6, intensity: 2.2, gammaCorrection: false,
+        aoRadius: 0.05, distanceFalloff: 0.45, intensity: 2.7, gammaCorrection: false,
       });
       this.composer.addPass(this.n8aoPass as unknown as RenderPass);
 
@@ -419,11 +419,12 @@ export class WarRoomEngine {
 
     // 8. Motivated Low-Key Cinema Lighting Rig (Kill the Flat Bright Wash)
     // Near-zero ambient fill (#05070B, intensity 0.05)
-    const hemiFill = new THREE.HemisphereLight('#05070b', '#030406', 0.05);
+    // Photoreal: a whisper of cool room bounce so the honed slate reads as stone, not a #000 void
+    const hemiFill = new THREE.HemisphereLight('#2a3446', '#0d0c0b', 0.3);
     this.scene.add(hemiFill);
 
     // Tight 38° Overhead Pool (4300K warm-neutral, penumbra 0.78) strictly pooling onto War Table center
-    const overheadPool = new THREE.SpotLight('#fff0dc', 7.4, 4.4, THREE.MathUtils.degToRad(38), 0.78, 1.55);
+    const overheadPool = new THREE.SpotLight('#fff0dc', 8.2, 4.6, THREE.MathUtils.degToRad(46), 0.92, 1.55); // soft-edged pool reaching the table rim
     overheadPool.position.set(0.06, TABLE_Y + 1.46, 0.02);
     overheadPool.target.position.set(0.06, TABLE_Y, 0.02);
     overheadPool.castShadow = !this.isSoftwareGl;

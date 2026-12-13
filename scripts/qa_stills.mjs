@@ -46,10 +46,17 @@ const browser = await chromium.launch({
 });
 let page = null;
 
+const FINAL_SHOTS = [
+  { scene: 'sc01', cam: null, frame: 200, tag: 'final' },
+  { scene: 'sc02', cam: 'cam1', frame: 120, tag: 'final' },
+  { scene: 'sc03', cam: 'cam1', frame: 120, tag: 'final' },
+  { scene: 'sc04', cam: 'cam1', frame: 120, tag: 'final' },
+];
+const shotList = args.set === 'final' ? FINAL_SHOTS : SHOTS;
 let currentUrl = '';
-for (const s of SHOTS) {
+for (const s of shotList) {
   if (only && !only.includes(s.scene)) continue;
-  const url = `${baseUrl}/?scene=${s.scene}&clean=1${s.nopost ? '&nopost=1' : ''}`;
+  const url = `${baseUrl}/?scene=${s.scene}&clean=1&hud=0${s.nopost ? '&nopost=1' : ''}`;
   if (url !== currentUrl) {
     // Fresh page per scene URL: releases the previous WebGL context before the next scene creates one.
     if (page) await page.close();
@@ -71,7 +78,14 @@ for (const s of SHOTS) {
   const dir = perSceneDirs ? path.join(outRoot, s.scene) : outRoot;
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${s.scene}_${s.tag}_${s.cam || 'main'}_f${s.frame}.png`);
-  await page.screenshot({ path: file, timeout: 180000 });
+  // Read the WebGL canvas back in the same task as setFrame (exact pixels; page.screenshot can
+  // return a black compositor frame on integrated GPUs).
+  const dataUrl = await page.evaluate((frame) => {
+    window.__DOC_ENGINE__.setFrame(frame);
+    const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    return c.toDataURL('image/png');
+  }, s.frame);
+  fs.writeFileSync(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
   console.log('saved', path.relative(process.cwd(), file));
 }
 const gl = await page.evaluate(() => {

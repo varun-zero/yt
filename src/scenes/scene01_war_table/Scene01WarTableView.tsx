@@ -215,6 +215,14 @@ export function Scene01WarTableView({
           >
             SC-03 Payment Switch
           </button>
+            <span className="text-white/20">/</span>
+            <button
+              type="button"
+              onClick={() => onSwitchScene('sc04')}
+              className="text-[#7c828d] hover:text-[#ece8df] pb-0.5 transition-colors"
+            >
+              SC-04 SWIFT Terminal
+            </button>
         </div>
       )}
 

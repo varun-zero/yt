@@ -232,7 +232,7 @@ export class SwiftOfficeEngine {
     this.scene.add(this.rig.group);
 
     // Photoreal look-dev pass: chamfered hardware edges + deterministic world-space roughness/albedo breakup
-    applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.22, albedoBreakup: 0.07 });
+    applyPhotorealPass(this.scene, { maxBevel: 0.002, roughnessBreakup: 0.26, albedoBreakup: 0.07 });
 
     // =========================================================================
     // 3. NATURAL MONSOON-DAWN WARM-VS-COOL LIGHTING RIG (decay: 2)
@@ -266,7 +266,11 @@ export class SwiftOfficeEngine {
     this.windowKeySpot.shadow.camera.far = 5.6;
     this.windowKeySpot.shadow.bias = -0.00035;
     this.windowKeySpot.shadow.normalBias = 0.015;
-    this.windowKeySpot.shadow.radius = 2.0;
+    // Overcast monsoon dawn through wet glass is a large, diffuse source: wide PCF penumbra on the
+    // slat shadows and slightly lifted shadow density (sky fill reaches into the slat gaps).
+    this.windowKeySpot.shadow.radius = 7.0;
+    this.windowKeySpot.shadow.blurSamples = 16;
+    this.windowKeySpot.shadow.intensity = 0.82;
     this.scene.add(this.windowKeySpot, this.windowKeySpot.target);
 
     // Soft interior monsoon skylight fill just inside the window for realistic ambient bounce
@@ -479,7 +483,7 @@ export class SwiftOfficeEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
-      applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.22, albedoBreakup: 0.07 });
+      applyPhotorealPass(this.scene, { maxBevel: 0.002, roughnessBreakup: 0.26, albedoBreakup: 0.07 });
 
       if (pbr.envMap) {
         this.scene.environment = pbr.envMap;

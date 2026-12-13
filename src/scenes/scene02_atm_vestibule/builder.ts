@@ -203,10 +203,10 @@ export function createSc02MaterialPalette(textures: Sc02Textures): Sc02MaterialP
 
   const applyExternalPbr = (pbr: Sc02ExternalPbrAssets) => {
     // Real Poly Haven 2K CC0 painted plaster wall scan graded deep moody night plaster
-    slateWall.color.set('#373e48');
+    slateWall.color.set('#4a515c'); // dark 3 AM painted plaster, lifted off the black void
     slateWall.map = pbr.plasteredWall.map;
     slateWall.normalMap = pbr.plasteredWall.normalMap;
-    slateWall.normalScale = new THREE.Vector2(0.46, 0.46);
+    slateWall.normalScale = new THREE.Vector2(0.75, 0.75);
     slateWall.roughnessMap = pbr.plasteredWall.roughnessMap;
     slateWall.aoMap = null;
     slateWall.bumpMap = null;
@@ -520,16 +520,18 @@ export function buildVestibuleSet(
   doorSweepPlane.position.set(0.35, -0.04, -0.018);
   doorSweepPlane.renderOrder = 2;
 
-  // Brushed-stainless vertical pull bar handle
+  // Brushed-stainless vertical pull bar handle. Specular AA: a 24mm tube is only a few pixels wide in
+  // cam1, so the brushed normal map aliases into sparkling dots; use smooth satin stainless instead.
+  const handleSteel = new THREE.MeshStandardMaterial({ color: '#a3acb7', roughness: 0.4, metalness: 1.0 });
   const handleBar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.012, 0.48, 16),
-    palette.brushedStainless,
+    new THREE.CylinderGeometry(0.012, 0.012, 0.48, 24),
+    handleSteel,
   );
   handleBar.position.set(-doorW / 2 + 0.11, -0.04, 0.056);
   handleBar.castShadow = true;
   const handlePostTop = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0085, 0.0085, 0.052, 12),
-    palette.brushedStainless,
+    new THREE.CylinderGeometry(0.0085, 0.0085, 0.052, 16),
+    handleSteel,
   );
   handlePostTop.rotation.x = Math.PI / 2;
   handlePostTop.position.set(-doorW / 2 + 0.11, 0.16, 0.028);
@@ -706,7 +708,8 @@ export function buildVestibuleSet(
   rearWall.receiveShadow = true;
   group.add(rearWall);
 
-  const oppWall = new THREE.Mesh(new THREE.PlaneGeometry(depthX, height), palette.seamDark);
+  const oppWall = new THREE.Mesh(new THREE.PlaneGeometry(depthX, height), palette.slateWall);
+  oppWall.receiveShadow = true;
   oppWall.rotation.y = Math.PI;
   oppWall.position.set(centerX, height / 2, maxZ);
   group.add(oppWall);
@@ -906,14 +909,17 @@ export function buildVestibuleSet(
   extTank.rotation.y = -Math.PI * 0.48;
   extTank.castShadow = true;
   extTank.receiveShadow = true;
-  const extValve = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.020, 0.044, 14), palette.agedBrass);
+  // Small cast-brass valve + gauge: smooth satin metals (normal-mapped brushing aliases at this size)
+  const extValveMat = new THREE.MeshStandardMaterial({ color: '#a8874a', roughness: 0.5, metalness: 1.0 });
+  const extGaugeMat = new THREE.MeshStandardMaterial({ color: '#9aa2ac', roughness: 0.45, metalness: 1.0 });
+  const extValve = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.020, 0.044, 20), extValveMat);
   extValve.position.y = 0.338;
   const extLeverTop = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.008, 0.014), palette.blackSteel);
   extLeverTop.position.set(0.032, 0.366, 0);
   extLeverTop.rotation.z = 0.22;
   const extLeverBot = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.008, 0.014), palette.blackSteel);
   extLeverBot.position.set(0.030, 0.348, 0);
-  const extGauge = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 12), palette.brushedStainless);
+  const extGauge = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 20), extGaugeMat);
   extGauge.rotation.x = Math.PI / 2;
   extGauge.position.set(0, 0.342, 0.020);
   const extHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.020, 0.11, 14), palette.blackSteel);
@@ -974,6 +980,7 @@ export function buildVestibuleSet(
 
   // 11. Lower Wall Dark Granite Dado Skirting (0.95m H) + Brushed Trim Strip + Dark Floor Base Skirting
   const dadoMat = new THREE.MeshStandardMaterial({
+    name: 'sc02_dado_granite',
     color: '#1b2029',
     roughnessMap: textures.brushedMetal.roughnessMap,
     normalMap: textures.slateWall.normalMap ?? null,
@@ -988,9 +995,12 @@ export function buildVestibuleSet(
   const dadoSide = new THREE.Mesh(new THREE.BoxGeometry(solidSideW, 0.95, 0.008), dadoMat);
   dadoSide.position.set(minX + solidSideW / 2, 0.475, minZ + 0.005);
   dadoSide.receiveShadow = true;
-  const dadoTrimBack = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.016, widthZ), palette.gunmetal);
+  // Satin (not mirror-brushed) trim: the brushed normal map on this 16mm strip aliased into a row of
+  // sparkling dots under the passing headlights in cam1.
+  const dadoTrimMat = new THREE.MeshStandardMaterial({ color: '#3a4049', roughness: 0.62, metalness: 0.8 });
+  const dadoTrimBack = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.016, widthZ), dadoTrimMat);
   dadoTrimBack.position.set(minX + 0.008, 0.955, centerZ);
-  const dadoTrimSide = new THREE.Mesh(new THREE.BoxGeometry(solidSideW, 0.016, 0.014), palette.gunmetal);
+  const dadoTrimSide = new THREE.Mesh(new THREE.BoxGeometry(solidSideW, 0.016, 0.014), dadoTrimMat);
   dadoTrimSide.position.set(minX + solidSideW / 2, 0.955, minZ + 0.008);
   const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.08, widthZ), palette.blackSteel);
   skirtBack.position.set(minX + 0.006, 0.04, centerZ);
@@ -1315,21 +1325,25 @@ export function buildRecessedAtmTerminal(
   screenGroup.add(screenFace);
 
   // Outer Anti-Glare Protective Glass Pane (4mm forward of LCD, subtle smudge sheen without milky glare)
+  // Photoreal: AR-coated cover glass � untinted, no clearcoat lobe, weak env reflection, so the LCD
+  // stays dark and legible in the wide cam1 instead of veiling milky.
   const outerGlassMat = new THREE.MeshPhysicalMaterial({
-    color: '#9db0c8',
+    color: '#ffffff',
+    specularIntensity: 0.45,
     roughnessMap: textures.screenGlassRoughness,
     roughness: 1.0, // driven by screenGlassRoughness (0.05..0.22 smudges & wipe marks)
     metalness: 0.02,
     ior: 1.52,
-    clearcoat: 0.85,
+    clearcoat: 0.0,
     clearcoatRoughness: 0.10,
-    transmission: isSoftwareGl ? 0 : 0.92,
+    transmission: isSoftwareGl ? 0 : 0.97,
     thickness: 0.004,
     transparent: true,
     opacity: isSoftwareGl ? 0.055 : 1.0,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.22,
     depthWrite: false,
   });
+  outerGlassMat.userData.photoreal = false; // keep the authored smudge map; no extra haze
   const outerGlassPane = new THREE.Mesh(new THREE.PlaneGeometry(0.302, 0.232), outerGlassMat);
   outerGlassPane.rotation.y = Math.PI / 2;
   outerGlassPane.position.x = 0.0085; // 4.5mm physical optical air gap ahead of LCD!

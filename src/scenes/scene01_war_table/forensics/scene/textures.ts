@@ -835,111 +835,95 @@ function createBrassTentTexture(code: string, sub: string, aniso: number): THREE
 }
 
 /**
- * Clean clinical monochrome halftone silhouette + minimal technical dossier header inside smoked acrylic
- * (ZERO spooky AI portrait faces, restrained cool-white readability).
+ * Etched-glass node plate (zero-human forensic aesthetic). Frosted acid-etch lettering reads as
+ * diffuse white scatter inside clear glass; a thin brass-ink rule and a node ring tie it to the map.
  */
+const NODE_PLATE_LABELS: Array<[string, string]> = [
+  ['PUNE', 'AIX SWITCH'],
+  ['HKG', 'SWIFT MT103'],
+  ['LON', 'ATM HUB'],
+  ['TOR', 'ATM HUB'],
+];
+
 function createStandeeDisplayTexture(spec: StandeeSpec, aniso: number): THREE.CanvasTexture {
   const W = 512;
   const H = 960;
+  const idx = Math.max(0, STANDEE_SPECS.findIndex((s) => s.id === spec.id));
+  const [code, role] = NODE_PLATE_LABELS[idx] ?? NODE_PLATE_LABELS[0];
 
-  // Offscreen anatomical silhouette luminance mask for crisp halftone dot quantization
-  const maskC = document.createElement('canvas');
-  maskC.width = W;
-  maskC.height = H;
-  const m = maskC.getContext('2d')!;
-  const cx = W * 0.5;
-  const shift = (spec.variant % 2 === 0 ? 1 : -1) * 4;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
 
-  const drawLimb = (
-    x1: number,
-    y1: number,
-    r1: number,
-    x2: number,
-    y2: number,
-    r2: number,
-    alpha = 1.0,
-  ) => {
-    const steps = 22;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = x1 + (x2 - x1) * t;
-      const y = y1 + (y2 - y1) * t;
-      const r = r1 + (r2 - r1) * t;
-      const g = m.createRadialGradient(x, y, r * 0.1, x, y, r);
-      g.addColorStop(0, `rgba(255,255,255,${alpha})`);
-      g.addColorStop(0.6, `rgba(220,220,220,${alpha * 0.85})`);
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      m.fillStyle = g;
-      m.beginPath();
-      m.arc(x, y, r, 0, Math.PI * 2);
-      m.fill();
+  // Fine frosted border band (acid-etched margin, 6px) with soft inner hairline
+  ctx.strokeStyle = 'rgba(222, 226, 232, 0.30)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+  ctx.strokeStyle = 'rgba(222, 226, 232, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(30, 30, W - 60, H - 60);
+
+  const fit = (txt: string, maxW: number, px: number, weight: number) => {
+    let size = px;
+    ctx.font = `${weight} ${size}px "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif`;
+    while (ctx.measureText(txt).width > maxW && size > 10) {
+      size -= 2;
+      ctx.font = `${weight} ${size}px "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif`;
     }
   };
 
-  drawLimb(cx, 256, 30, cx, 286, 25, 1.0);
-  drawLimb(cx, 298, 15, cx, 324, 18, 0.92);
-  drawLimb(cx - 56, 344, 22, cx + 56, 344, 22, 0.96);
-  drawLimb(cx, 354, 48, cx, 434, 40, 1.0);
-  drawLimb(cx, 434, 39, cx, 508, 37, 0.96);
-  drawLimb(cx, 508, 41, cx, 550, 44, 0.95);
-
-  const armSpread = 68 + (spec.variant === 2 ? 7 : 0);
-  drawLimb(cx - 56, 348, 19, cx - armSpread, 456, 15, 0.85);
-  drawLimb(cx - armSpread, 456, 14, cx - armSpread - 4 + shift, 566, 11, 0.72);
-  drawLimb(cx + 56, 348, 19, cx + armSpread, 456, 15, 0.85);
-  drawLimb(cx + armSpread, 456, 14, cx + armSpread + 4 + shift, 566, 11, 0.72);
-
-  drawLimb(cx - 22, 546, 23, cx - 26, 700, 17, 0.88);
-  drawLimb(cx - 26, 700, 16, cx - 28, 845, 12, 0.72);
-  drawLimb(cx + 22, 546, 23, cx + 26, 700, 17, 0.88);
-  drawLimb(cx + 26, 700, 16, cx + 28, 845, 12, 0.72);
-
-  const maskData = m.getImageData(0, 0, W, H).data;
-
-  const outC = document.createElement('canvas');
-  outC.width = W;
-  outC.height = H;
-  const ctx = outC.getContext('2d')!;
-  ctx.clearRect(0, 0, W, H);
-
-  // Subtle etched hairline border
-  ctx.strokeStyle = 'rgba(216, 211, 200, 0.22)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(22, 22, W - 44, H - 44);
-
-  // Clinical archival header block
-  ctx.fillStyle = 'rgba(222, 226, 232, 0.92)';
-  ctx.font = '600 22px "IBM Plex Mono", monospace';
-  ctx.fillText(spec.header, 42, 74);
-
-  ctx.fillStyle = '#c9261c';
-  ctx.fillRect(42, 92, 62, 3);
-
-  ctx.fillStyle = 'rgba(176, 182, 192, 0.78)';
-  ctx.font = '500 15px "IBM Plex Mono", monospace';
-  ctx.fillText(spec.subline, 42, 124);
-
-  // Quantized halftone silhouette dots
-  const step = 10;
-  for (let y = 200; y < 860; y += step) {
-    const fade = y > 710 ? Math.max(0, 1 - (y - 710) / 155) : 1.0;
-    for (let x = 70; x < W - 70; x += step) {
-      const idx = (y * W + x) * 4;
-      const lum = (maskData[idx + 3] / 255) * fade;
-      if (lum < 0.14) continue;
-      const sz = Math.max(2, Math.min(step * 0.72, lum * step * 0.74));
-      const a = Math.min(0.92, 0.24 + lum * 0.7);
-      ctx.fillStyle = `rgba(226, 230, 236, ${a.toFixed(3)})`;
-      ctx.fillRect(Math.round(x - sz / 2), Math.round(y - sz / 2), Math.round(sz), Math.round(sz));
-    }
+  // Node ring glyph (etched) with a brass-ink centre dot
+  const ringY = 300;
+  ctx.strokeStyle = 'rgba(226, 230, 236, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(W / 2, ringY, 74, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(226, 230, 236, 0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(W / 2, ringY, 104, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 + Math.cos(a) * 112, ringY + Math.sin(a) * 112);
+    ctx.lineTo(W / 2 + Math.cos(a) * 132, ringY + Math.sin(a) * 132);
+    ctx.stroke();
   }
+  ctx.fillStyle = 'rgba(196, 156, 78, 0.92)';
+  ctx.beginPath();
+  ctx.arc(W / 2, ringY, 12, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Minimal technical footer line
-  ctx.fillStyle = 'rgba(184, 146, 70, 0.78)';
-  ctx.font = '500 15px "IBM Plex Mono", monospace';
-  ctx.fillText(spec.meta, 42, 902);
+  // Location code: large etched caps
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(232, 235, 240, 0.86)';
+  fit(code, W - 120, 132, 600);
+  ctx.fillText(code, W / 2, 560);
 
-  return finalizeCanvasTexture(outC, true, aniso);
+  // Double-slash separator + role
+  ctx.fillStyle = 'rgba(196, 156, 78, 0.85)';
+  ctx.fillRect(W / 2 - 44, 600, 88, 3);
+  ctx.fillStyle = 'rgba(222, 226, 232, 0.74)';
+  fit('// ' + role, W - 110, 40, 500);
+  ctx.fillText('// ' + role, W / 2, 668);
+
+  // Coordinates in small etched mono (real survey style)
+  const lat = `${Math.abs(spec.lat).toFixed(2)}� ${spec.lat >= 0 ? 'N' : 'S'}`;
+  const lon = `${Math.abs(spec.lon).toFixed(2)}� ${spec.lon >= 0 ? 'E' : 'W'}`;
+  ctx.fillStyle = 'rgba(200, 206, 214, 0.52)';
+  ctx.font = '500 22px "IBM Plex Mono", "Courier New", monospace';
+  ctx.fillText(`${lat}   ${lon}`, W / 2, 742);
+
+  ctx.fillStyle = 'rgba(200, 206, 214, 0.40)';
+  ctx.font = '500 18px "IBM Plex Mono", "Courier New", monospace';
+  ctx.fillText(spec.code, W / 2, 880);
+
+  return finalizeCanvasTexture(c, true, aniso);
 }
 
 /**

@@ -194,7 +194,7 @@ function buildSwitchLog(): SwitchLogLine[] {
     const auth = rc === '00' ? hashAlnum(s + 8, 6) : '------';
     push(
       frame,
-      `${formatLogClock(startMs + rt)} 0210 STAN ${stanStr} RC ${rc} AUTH ${auth} RT ${rt}ms`,
+      `${formatLogClock(startMs + rt)} 0210 STAN ${stanStr} DE39=${rc} AUTH ${auth} RT ${rt}ms`,
       rc === '00' ? 'ok' : 'decl',
     );
   };
@@ -286,12 +286,12 @@ function createKvmScreenController(maxAniso: number): {
   const rows = Math.floor((textBottom - textTop) / lineH) + 1;
 
   const colors: Record<SwitchLogKind, string> = {
-    cmd: '#d4d0c5',
-    req: '#8e949c',
-    ok: '#3fae6e',
-    decl: '#c8c4b8',
-    err: '#e2ddd0',
-    stat: '#6f7989',
+    cmd: '#ebe7dc',
+    req: '#a9afb7',
+    ok: '#4fd184',
+    decl: '#dcd8cc',
+    err: '#f2eee2',
+    stat: '#8590a0',
   };
 
   let lastKey = '';
@@ -302,7 +302,7 @@ function createKvmScreenController(maxAniso: number): {
     if (key === lastKey) return;
     lastKey = key;
 
-    ctx.fillStyle = '#090c10';
+    ctx.fillStyle = '#040507';
     ctx.fillRect(0, 0, 1024, 768);
 
     // LCD panel recess

@@ -284,6 +284,12 @@ export class AtmVestibuleEngine {
     const hemi = new THREE.HemisphereLight('#1a283c', '#090807', 0.055);
     this.scene.add(hemi);
 
+    // Whisper of 2700K sodium bounce off the floor tiles onto the door-side wall behind the extinguisher
+    // (motivated by the exterior lamp spill through the PUSH door; no shadows, short decay-2 falloff).
+    const doorWallBounce = new THREE.PointLight('#ffb070', 0.55, 1.6, 2.0);
+    doorWallBounce.position.set(-0.05, 0.55, -0.55);
+    this.scene.add(doorWallBounce);
+
     // LGT_Ceiling_Troffer_4400K: Authoritative primary interior overhead light (cool-neutral Indian 2x2 LED panel)
     this.ceilingTrofferKey = new THREE.SpotLight(
       '#d8e8ff',
@@ -542,6 +548,20 @@ export class AtmVestibuleEngine {
       }
       this.pbrAssets = pbr;
       this.palette.applyExternalPbr(pbr);
+      // Real granite_tile_03 scan on the lower dado (the set was loaded but never applied)
+      this.scene.traverse((o) => {
+        const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!mm || mm.name !== 'sc02_dado_granite' || mm.userData.graniteApplied) return;
+        mm.userData.graniteApplied = true;
+        mm.map = pbr.dadoGranite.map ?? null;
+        mm.normalMap = pbr.dadoGranite.normalMap ?? null;
+        mm.normalScale = new THREE.Vector2(0.6, 0.6);
+        mm.roughnessMap = pbr.dadoGranite.roughnessMap ?? null;
+        mm.color.set('#5a5f68');
+        mm.roughness = 0.9;
+        mm.metalness = 0;
+        mm.needsUpdate = true;
+      });
       applyPhotorealPass(this.scene, { maxBevel: 0.005, roughnessBreakup: 0.24, albedoBreakup: 0.07 });
 
       if (pbr.envMap) {

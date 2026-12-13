@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   RACK_ANCHORS,
   SC03_ROOM_BOUNDS,
@@ -7,6 +8,59 @@ import {
 } from './timeline';
 import type { Sc03Textures } from './textures';
 import type { Sc03ExternalPbrAssets } from './pbrAssets';
+
+/**
+ * Deterministic dirty/frosted partition-glass mask (R = roughness, also used as alpha):
+ * vertical cleaning streaks, palm/finger smears at hand height, dust settling toward the sill.
+ */
+function createPartitionGrimeTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgb(92,92,92)';
+  ctx.fillRect(0, 0, S, S);
+  // dust gradient: heavier near the bottom sill
+  const dust = ctx.createLinearGradient(0, 0, 0, S);
+  dust.addColorStop(0, 'rgba(255,255,255,0.0)');
+  dust.addColorStop(0.7, 'rgba(255,255,255,0.08)');
+  dust.addColorStop(1, 'rgba(255,255,255,0.30)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 0, S, S);
+  // vertical squeegee / cleaning streaks
+  for (let i = 0; i < 70; i++) {
+    const x = deterministicHash(i * 3.17) * S;
+    const w = 2 + deterministicHash(i * 7.31) * 14;
+    const y0 = deterministicHash(i * 1.91) * S * 0.5;
+    const len = S * (0.25 + deterministicHash(i * 5.03) * 0.7);
+    const a = 0.03 + deterministicHash(i * 9.7) * 0.09;
+    const g = ctx.createLinearGradient(0, y0, 0, y0 + len);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(255,255,255,${a.toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y0, w, len);
+  }
+  // palm / finger smears around 0.9�1.4 m (UV y ~0.45�0.65 from top)
+  for (let i = 0; i < 26; i++) {
+    const x = deterministicHash(i * 11.3 + 2) * S;
+    const y = S * (0.42 + deterministicHash(i * 4.7 + 1) * 0.24);
+    const r = 8 + deterministicHash(i * 2.3) * 26;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.16)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export interface Sc03MaterialPalette {
   rackFrameCharcoal: THREE.MeshPhysicalMaterial;
@@ -46,9 +100,9 @@ export function createSc03MaterialPalette(
   textures: Sc03Textures,
 ): Sc03MaterialPalette {
   const rackFrameCharcoal = new THREE.MeshPhysicalMaterial({
-    color: '#1b2027',
-    roughness: 0.44,
-    metalness: 0.52,
+    color: '#20262e',
+    roughness: 0.38,
+    metalness: 0.62,
     clearcoat: 0.14,
     clearcoatRoughness: 0.48,
     bumpMap: textures.brushedSteelBump,
@@ -292,7 +346,8 @@ function createRackCabinetFrame(
   g.add(topHeader);
 
   // 4 vertical extruded corner posts
-  const postGeo = new THREE.BoxGeometry(postT, H - 0.08, postT);
+  // 2.5mm rolled-edge chamfer on the 42U uprights so the overhead strips draw a thin metallic edge catch
+  const postGeo = new RoundedBoxGeometry(postT, H - 0.08, postT, 2, 0.0025);
   const postOffsets: [number, number][] = [
     [D / 2 - postT / 2, W / 2 - postT / 2],
     [D / 2 - postT / 2, -W / 2 + postT / 2],
@@ -527,16 +582,24 @@ export function buildPaymentSwitchScene(
     trackGeo(new THREE.PlaneGeometry(roomW + 0.6, roomH)),
     trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#4e3c2a',
-        roughness: 0.78,
-        metalness: 0.06,
+        name: 'sc03_ups_corridor_plaster',
+        color: '#6a5440',
+        roughness: 0.9,
+        metalness: 0.0,
         emissive: new THREE.Color('#7a4518'),
-        emissiveIntensity: 0.42,
+        emissiveIntensity: 0.08,
       }),
     ),
   );
   upsBackWall.position.set(0, roomH / 2, farZ - 0.92);
   root.add(upsBackWall);
+
+  // Corridor ceiling fixture raking down the plaster: gives the far room a real top-to-floor falloff,
+  // plaster relief and cabinet shadows instead of a flat self-lit amber card.
+  const corridorWash = new THREE.SpotLight('#ffa65a', 7.5, 3.4, THREE.MathUtils.degToRad(62), 0.85, 2.0);
+  corridorWash.position.set(0.2, roomH - 0.12, farZ - 0.25);
+  corridorWash.target.position.set(0.0, 0.2, farZ - 0.92);
+  root.add(corridorWash, corridorWash.target);
 
   // Subtle silhouetted UPS battery cabinet in the warm corridor behind the glass
   const upsCabinet = new THREE.Mesh(
@@ -545,6 +608,20 @@ export function buildPaymentSwitchScene(
   );
   upsCabinet.position.set(0.68, 0.975, farZ - 0.56);
   root.add(upsCabinet);
+
+  // Depth layers behind the glass: second battery string cabinet + wall-mounted distribution board + conduit
+  const upsCabinet2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 1.8, 0.5)), palette.rackBodyMatte);
+  upsCabinet2.position.set(-0.05, 0.9, farZ - 0.6);
+  root.add(upsCabinet2);
+  const distBoard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.62, 0.12)), palette.rackFrameCharcoal);
+  distBoard.position.set(-0.95, 1.45, farZ - 0.86);
+  root.add(distBoard);
+  const conduitGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, roomH - 1.76, 10));
+  for (const cxo of [-0.86, -1.02]) {
+    const conduit = new THREE.Mesh(conduitGeo, palette.brushedSteel);
+    conduit.position.set(cxo, 1.76 + (roomH - 1.76) / 2, farZ - 0.88);
+    root.add(conduit);
+  }
 
   // Brushed aluminum glass partition mullions at Z = -3.18m
   const mullionGeoV = trackGeo(new THREE.BoxGeometry(0.065, roomH, 0.065));
@@ -563,13 +640,15 @@ export function buildPaymentSwitchScene(
   // Dark-tinted tempered safety glass panels (translucent warm amber pass-through)
   const partitionGlassMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: '#ffd9a8',
-      roughness: 0.16,
-      metalness: 0.05,
+      color: '#e8d2b4',
+      roughness: 0.55,
+      roughnessMap: createPartitionGrimeTexture(),
+      alphaMap: null,
+      metalness: 0.0,
       transparent: true,
-      opacity: 0.24,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
+      opacity: 0.3,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.3,
       depthWrite: false,
     }),
   );
@@ -951,7 +1030,7 @@ export function buildPaymentSwitchScene(
   kvmGroup.position.set(frontLocalX, RACK_ANCHORS.kvmY, 0);
 
   // Dual telescoping brushed-steel slide rails extending +0.38m into the cold aisle
-  const railSlideGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.028, 0.014));
+  const railSlideGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.012, 0.008));
   for (const rz of [-0.228, 0.228]) {
     const slide = new THREE.Mesh(railSlideGeo, palette.brushedSteel);
     slide.position.set(0.16, 0, rz);
@@ -961,10 +1040,17 @@ export function buildPaymentSwitchScene(
 
   // Main 1U pull-out steel keyboard tray deck
   const kvmTray = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.38, 0.024, 0.445)),
+    trackGeo(new THREE.BoxGeometry(0.38, 0.014, 0.44)),
     palette.rackFrameCharcoal,
   );
   kvmTray.position.set(0.18, -0.002, 0);
+  // Slim brushed-steel side lips along the tray edges (real 1U consoles fold the steel up 6mm)
+  const trayLipGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.008, 0.003));
+  for (const lz of [-0.2205, 0.2205]) {
+    const lip = new THREE.Mesh(trayLipGeo, palette.brushedSteel);
+    lip.position.set(0.18, 0.009, lz);
+    kvmGroup.add(lip);
+  }
   kvmTray.castShadow = true;
   kvmTray.receiveShadow = true;
   kvmGroup.add(kvmTray);
@@ -991,12 +1077,12 @@ export function buildPaymentSwitchScene(
   );
   kbMesh.rotation.x = -Math.PI / 2;
   kbMesh.rotation.z = Math.PI / 2;
-  kbMesh.position.set(0.22, 0.0115, 0);
+  kbMesh.position.set(0.22, 0.0055, 0);
   kvmGroup.add(kbMesh);
 
   // Hinged 15" Matte Anti-Glare LCD Display Lid (hinge cleanly forward at X=+0.055, angled 105° -> top reaches Y=1.40m, completely clear of Y=1.53m port strip!)
   const lcdPivot = new THREE.Group();
-  lcdPivot.position.set(0.055, 0.012, 0);
+  lcdPivot.position.set(0.055, 0.006, 0);
   lcdPivot.rotation.z = THREE.MathUtils.degToRad(14);
 
   const lcdShell = new THREE.Mesh(
@@ -1018,11 +1104,11 @@ export function buildPaymentSwitchScene(
   // Matte Anti-Glare 15" LCD optical display panel (roughness 0.56, metalness 0.0 -> zero pink specular hotspot!)
   const kvmLcdMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#0e1218',
+      color: '#06080b',
       map: textures.kvmScreen,
       emissive: new THREE.Color('#ffffff'),
       emissiveMap: textures.kvmScreen,
-      emissiveIntensity: 0.96,
+      emissiveIntensity: 1.12,
       roughness: 0.56,
       metalness: 0.0,
     }),

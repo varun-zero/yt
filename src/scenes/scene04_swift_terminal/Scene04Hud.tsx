@@ -108,7 +108,8 @@ export function Scene04Hud({
           </p>
         </div>
 
-        <div className="hidden md:flex shrink-0 items-baseline gap-6 lg:gap-8 text-right whitespace-nowrap">
+        {/* Telemetry docked bottom-right on a quiet plate so it never sits over the TREASURY & FOREX wall sign */}
+        <div className="hidden md:flex fixed right-10 lg:right-[3.5vw] bottom-16 items-baseline gap-6 lg:gap-8 text-right whitespace-nowrap bg-[#080c12]/72 border border-white/[0.06] px-4 py-2">
           <div>
             <div className="font-telemetry text-[9px] tracking-[0.18em] text-[#6d7480] uppercase">
               Time (IST)
